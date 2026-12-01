@@ -9,8 +9,12 @@ from kategorisierung import (
     alle_kategorien,
     kategorisiere,
     kategorisierungsquote,
+    buchungs_schluessel,
+    entferne_einzel_korrektur,
     lade_standard_regeln,
+    passt_zum_vorzeichen,
     speichere_eigene_regel,
+    speichere_einzel_korrektur,
 )
 
 DEMO_PFAD = Path(__file__).parent / "demo_daten" / "kontoauszug_demo.csv"
@@ -49,14 +53,16 @@ def _zeige_ueberblick(buchungen: pd.DataFrame) -> None:
     )
 
 
-def _zeige_buchungen(buchungen: pd.DataFrame, kategorien: list[str]) -> None:
+def _zeige_buchungen(
+    buchungen: pd.DataFrame, kategorien: list[str], standard_regeln: dict
+) -> None:
     """Tabelle, in der man die Kategorie per Dropdown ändern kann."""
     anzeige = _tabelle_fuer_anzeige(buchungen)
     # Falls in den eigenen Regeln eine Kategorie steht, die es sonst nicht gibt.
     optionen = kategorien + sorted(set(anzeige["Kategorie"]) - set(kategorien))
 
     # Die Version im Namen sorgt dafür, dass die Tabelle nach dem Speichern
-    # einer Regel frisch gezeichnet wird.
+    # (oder Verwerfen) frisch gezeichnet wird.
     version = st.session_state.get("tabellen_version", 0)
     bearbeitet = st.data_editor(
         anzeige,
@@ -71,28 +77,84 @@ def _zeige_buchungen(buchungen: pd.DataFrame, kategorien: list[str]) -> None:
         },
     )
     st.caption(
-        "Tipp: Doppelklick auf eine Kategorie, um sie zu ändern. Die App merkt sich "
-        "das für diesen Empfänger und ordnet ihn künftig automatisch so ein."
+        "Tipp: Doppelklick auf eine Kategorie, um sie zu ändern. Danach wählst du, ob "
+        "die Änderung nur für diese Buchung gilt oder für alle Buchungen des Empfängers."
     )
 
-    geaendert = bearbeitet.index[bearbeitet["Kategorie"] != anzeige["Kategorie"]]
-    if len(geaendert) == 0:
+    geaendert = list(bearbeitet.index[bearbeitet["Kategorie"] != anzeige["Kategorie"]])
+    if geaendert:
+        _frage_nach_geltungsbereich(buchungen, bearbeitet, geaendert, standard_regeln, version)
+
+
+def _frage_nach_geltungsbereich(
+    buchungen: pd.DataFrame,
+    bearbeitet: pd.DataFrame,
+    geaendert: list,
+    standard_regeln: dict,
+    version: int,
+) -> None:
+    """Zeigt geänderte Buchungen und fragt: nur diese Buchung oder als Regel?"""
+    NUR_DIESE = "Nur diese Buchung"
+    ALS_REGEL = "Alle Buchungen dieses Empfängers (als Regel)"
+
+    auswahl = {}  # Zeile -> gewählter Geltungsbereich
+    with st.container(border=True):
+        st.markdown("**Geänderte Kategorien speichern**")
+        for zeile in geaendert:
+            buchung = buchungen.loc[zeile]
+            alt = buchung["kategorie"]
+            neu = bearbeitet.at[zeile, "Kategorie"]
+            beschreibung = (
+                f"{buchung['datum']:%d.%m.%Y} · {buchung['empfaenger'] or '(ohne Empfänger)'} · "
+                f"{_euro(buchung['betrag'])}: {alt} → **{neu}**"
+            )
+            st.markdown(beschreibung)
+
+            if not passt_zum_vorzeichen(neu, buchung["betrag"], standard_regeln):
+                richtung = "Geldeingänge" if buchung["betrag"] > 0 else "Ausgaben"
+                art = "Einnahme" if buchung["betrag"] > 0 else "Ausgaben"
+                st.warning(
+                    f"„{neu}“ passt nicht: {richtung} können nur in {art}-Kategorien landen. "
+                    "Diese Änderung wird nicht gespeichert."
+                )
+                continue
+
+            moeglich = [NUR_DIESE, ALS_REGEL] if buchung["empfaenger"] else [NUR_DIESE]
+            auswahl[zeile] = st.radio(
+                "Gilt für", moeglich, key=f"geltung_{version}_{zeile}", horizontal=True
+            )
+
+        spalte_speichern, spalte_verwerfen = st.columns(2)
+        speichern = spalte_speichern.button(
+            "Speichern", type="primary", disabled=not auswahl, width="stretch"
+        )
+        verwerfen = spalte_verwerfen.button("Verwerfen", width="stretch")
+
+    if verwerfen:
+        st.session_state["tabellen_version"] = version + 1
+        st.rerun()
+    if not speichern:
         return
 
     meldungen = []
-    for zeile in geaendert:
-        empfaenger = anzeige.at[zeile, "Empfänger/Auftraggeber"]
+    for zeile, geltung in auswahl.items():
+        buchung = buchungen.loc[zeile]
         kategorie = bearbeitet.at[zeile, "Kategorie"]
-        if not empfaenger:
-            st.warning("Diese Buchung hat keinen Empfänger, daraus kann keine Regel werden.")
-            continue
-        speichere_eigene_regel(empfaenger, kategorie)
-        meldungen.append(f"Neue Regel: „{empfaenger}“ → {kategorie}")
+        schluessel = buchungs_schluessel(
+            buchung["datum"], buchung["empfaenger"], buchung["verwendungszweck"], buchung["betrag"]
+        )
+        if geltung == ALS_REGEL:
+            speichere_eigene_regel(buchung["empfaenger"], kategorie)
+            # Eine alte Einzelkorrektur hätte sonst Vorrang vor der neuen Regel.
+            entferne_einzel_korrektur(schluessel)
+            meldungen.append(f"Neue Regel: „{buchung['empfaenger']}“ → {kategorie}")
+        else:
+            speichere_einzel_korrektur(schluessel, kategorie)
+            meldungen.append(f"Nur diese Buchung: {kategorie}")
 
-    if meldungen:
-        st.session_state["meldungen"] = meldungen
-        st.session_state["tabellen_version"] = version + 1
-        st.rerun()
+    st.session_state["meldungen"] = meldungen
+    st.session_state["tabellen_version"] = version + 1
+    st.rerun()
 
 
 def _tabelle_fuer_anzeige(buchungen: pd.DataFrame) -> pd.DataFrame:
@@ -152,4 +214,4 @@ else:
             st.toast(meldung)
         _zeige_ueberblick(buchungen)
         st.subheader("Buchungen")
-        _zeige_buchungen(buchungen, alle_kategorien(standard_regeln))
+        _zeige_buchungen(buchungen, alle_kategorien(standard_regeln), standard_regeln)

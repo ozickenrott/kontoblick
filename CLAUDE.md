@@ -15,7 +15,11 @@ und vorzeigbar sein.
 - `datenimport.py` – liest eine CSV und liefert eine saubere Tabelle mit den Spalten
   `datum`, `empfaenger`, `verwendungszweck`, `betrag` (Ausgaben negativ)
 - `demo_daten.py` – erzeugt `demo_daten/kontoauszug_demo.csv` (fester Seed, erfundene Daten)
-- `private_daten/` – nur für echte Kontoauszüge, wird nie committet
+- `kategorisierung.py` + `kategorien_regeln.json` – ordnet Buchungen Kategorien zu
+  (Regeln getrennt nach Einnahmen und Ausgaben)
+- `ENTSCHEIDUNGEN.md` – wichtige Designentscheidungen mit Begründung
+- `private_daten/` – nur für echte Kontoauszüge, eigene Regeln und Einzelkorrekturen;
+  wird nie committet
 
 ## Geplante Features
 1. CSV-Import mit Bankformat-Erkennung (verschiedene Banken automatisch erkennen)
@@ -32,3 +36,5 @@ und vorzeigbar sein.
 - Die App muss auch ohne KI-API-Schlüssel voll funktionieren. KI ist nur ein optionales Extra;
   ohne Schlüssel greifen die Regeln.
 - Nach jedem fertigen Feature einen Git-Commit machen.
+- Jede neue wichtige Designentscheidung kurz und verständlich in `ENTSCHEIDUNGEN.md`
+  eintragen (was wurde entschieden und warum).
