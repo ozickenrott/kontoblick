@@ -98,8 +98,8 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
 ## 12. Diagramme: Balken statt Donut, feste Farben
 - Ausgaben nach Kategorie als **liegende, sortierte Balken** statt Donut: Bei rund einem Dutzend Kategorien
   kann man Längen viel genauer vergleichen als Tortenstücke, und lange Namen passen daneben.
-- Feste Bedeutung der Farben: Einnahmen blau, Ausgaben orange, Sparquote violett –
-  in jedem Diagramm gleich, mit eigenen Abstufungen für helles und dunkles Design.
+- Feste Bedeutung der Farben – in jedem Diagramm gleich, mit eigenen Abstufungen für helles
+  und dunkles Design. (Die Farben selbst wurden später vereinheitlicht, siehe Nr. 22.)
 - Unter jedem Diagramm gibt es „Als Tabelle“ mit den genauen Zahlen.
 - Die App nutzt die volle Fensterbreite (`layout="wide"`), damit KPIs nicht abgeschnitten werden.
 
@@ -254,3 +254,72 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
 - Getestet wurde **ohne API-Schlüssel**. Der KI-Weg wurde mit einer Attrappe statt des echten
   Dienstes geprüft (Aufbau der Anfrage, Platzhalter, Fehlermeldungen), damit keine Daten
   nach außen gehen.
+
+## 20. Sonderzahlungen im Monatsbericht
+- Einmalige Geldeingänge wie Weihnachtsgeld, Urlaubsgeld oder ein Bonus verzerren die
+  Sparquote: Im Demo-November liegt sie bei 49,6 %, ohne die 600 € Weihnachtsgeld nur bei
+  40,4 %. Darum nennt das Kurzfazit die Sonderzahlung **und** die Sparquote ohne sie.
+- **Erkennung ohne KI**, mit zwei einfachen Regeln (ab 100 €):
+  1. Der Verwendungszweck nennt ein Stichwort (Weihnachtsgeld, Urlaubsgeld, Bonus, Prämie,
+     Tantieme, Sonderzahlung, 13. Gehalt, Abfindung …). Daraus ergibt sich auch die Art.
+  2. Ein Auftraggeber, der schon in mindestens 3 früheren Monaten gezahlt hat (z. B. der
+     Arbeitgeber), zahlt im selben Monat ein zweites Mal. Die Zahlung, die am wenigsten zum
+     üblichen Betrag passt, ist die Sonderzahlung. So wird auch ein Bonus ohne Stichwort erkannt.
+- Steigen die Einnahmen gegenüber dem Vormonat vor allem durch die Sonderzahlung, sagt der
+  Bericht das dazu („– vor allem wegen der Sonderzahlung“).
+- An die KI gehen nur Art und Betrag („Weihnachtsgeld, 600 €“), nie der Name des Arbeitgebers.
+- „Bonus“, „Prämie“, „Tantieme“ und „Gratifikation“ stehen jetzt auch in den Regeln für die
+  Kategorie Einkommen, damit solche Zahlungen nicht in „Sonstiges“ landen.
+
+## 21. Bedienung: Steuerung in der Seitenleiste, Startseite davor
+- Upload, Demo-Knopf und Zeitraumfilter stehen in der **Seitenleiste**. Der Hauptbereich
+  zeigt nur das Dashboard; die Überschrift ist der gewählte Zeitraum („November 2026“).
+- **Vor dem Laden** gibt es eine Startseite: App-Name, ein Satz zum Nutzen, vier Karten mit
+  den Funktionen und der Datenschutz-Hinweis. Die Karten stehen 2 × 2, nicht 4 nebeneinander –
+  so bleiben sie auch in mittleren Fensterbreiten lesbar (in 4 schmalen Spalten wurden Wörter
+  mitten im Wort getrennt).
+- Die Startseite hat zusätzlich einen eigenen Demo-Knopf. **Warum:** Auf dem Handy ist die
+  Seitenleiste zugeklappt; ohne diesen Knopf sähe man dort keinen Einstieg.
+- Der Datenschutz-Satz ist ehrlich formuliert: Die CSV wird nur im Arbeitsspeicher
+  ausgewertet und nirgends abgelegt. (Eigene Regeln, Korrekturen und Budgets liegen –
+  wie bisher – nur lokal in `private_daten/`.)
+- **Kein Sprung der Buchungstabelle mehr:** Früher bekam die Tabelle nach jedem Speichern
+  einen neuen Namen. Streamlit hat sie dadurch neu aufgebaut, und sie sprang nach oben.
+  Jetzt bleibt es nach dem Speichern dieselbe Tabelle. Nur in einem seltenen Fall wird sie
+  doch neu gezeichnet: wenn eine gespeicherte Zeile inzwischen eine andere Kategorie hat
+  (z. B. durch eine neue Regel), damit nie ein veralteter Wert angezeigt wird. „Verwerfen“
+  baut die Tabelle weiterhin neu auf – dort sollen die Änderungen ja verschwinden.
+- Die änderbare Spalte „Kategorie“ steht in der Tabelle jetzt weit vorne, der lange
+  Verwendungszweck zuletzt. So sieht man sie auch in schmalen Fenstern ohne seitliches Scrollen.
+
+## 22. Optik: ein ruhiges Farbschema, Name „Kontoblick“
+- **Eine Akzentfarbe (Blau)** für alles Normale; **Grün und Rot nur für gut/schlecht**
+  (Sparquote-Punkte über/unter null, Budget-Ampel, Pfeile beim Vormonatsvergleich). Vorher
+  gab es Blau, Orange und Violett – das wirkte unruhig, und Orange sah nach Warnung aus.
+- Ausgaben sind das Hauptthema und bekommen die volle Akzentfarbe, Einnahmen einen hellen
+  Ton derselben Farbe. Die Sparquote ist eine neutrale graue Linie mit grünen/roten Punkten.
+- Die Farben stehen an **zwei Stellen, die zusammenpassen müssen**: `.streamlit/config.toml`
+  (für Streamlit selbst, mit eigenem hellen und dunklen Design) und `farben.py` (für die
+  plotly-Diagramme und die Ampel-Balken). Alle Diagramme holen ihre Farben aus `farben.py`.
+- Die plotly-Werkzeugleiste ist ausgeblendet, weil sie die Diagrammtitel verdeckt hat;
+  Vollbild bietet Streamlit selbst. Der „Deploy“-Knopf ist ausgeblendet (`toolbarMode = "minimal"`),
+  damit die App wie ein fertiges Produkt wirkt.
+- **Name:** „Kontoblick“ mit Geldbörsen-Symbol in Seitenleiste, Startseite und Browser-Tab –
+  kurz, deutsch, sagt, was die App tut („dein Konto auf einen Blick“). Weitere Vorschläge
+  waren „Finanzklar“ und „Saldo“.
+
+## 23. Nichts läuft rechts aus dem Bild – auch nicht auf dem Handy
+- Geprüft wurde jeder Reiter bei 375 px (Handy), 768 px (Tablet) und 1024 px mit einem
+  kleinen Skript, das abgeschnittene („…“) und rechts überstehende Texte sucht.
+- Gefunden und behoben:
+  - **KPI-Werte und -Beschriftungen** wurden in schmalen Spalten mit „…“ gekürzt
+    („38.90…“). Jetzt etwas kleinere Zahlen und Umbruch statt Abschneiden.
+  - **Beträge am Balkenende** liefen in schmalen Diagrammen rechts hinaus, lange
+    **Empfängernamen** wurden links abgeschnitten. Jetzt stehen die Namen über dem Balken
+    (braucht kaum Breite), rechts ist ein fester Rand für die Beträge, sehr lange Namen
+    werden gekürzt (voller Name im Tooltip).
+  - Der **PDF-Knopf** im Monatsbericht war abgeschnitten. Die Knöpfe stehen jetzt in einer
+    flexiblen Zeile und sind so breit wie ihr Text.
+  - Das KI-Daten-JSON scrollte seitlich; jetzt bricht es um.
+- Vorsorglich: Texte brechen überlange Wörter um, und ein KI-Text verliert Einrückungen
+  (eingerückte Zeilen wären in Markdown ein Code-Block ohne Umbruch).

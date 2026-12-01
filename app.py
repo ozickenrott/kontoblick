@@ -12,6 +12,7 @@ import bericht
 import budgets
 import diagramme
 import kennzahlen
+from farben import farben
 from datenimport import lade_csv
 from kategorisierung import (
     SONSTIGES,
@@ -27,6 +28,33 @@ from kategorisierung import (
 )
 
 DEMO_PFAD = Path(__file__).parent / "demo_daten" / "kontoauszug_demo.csv"
+
+APP_NAME = "Kontoblick"
+APP_ICON = ":material/account_balance_wallet:"
+APP_NUTZEN = ("Lade deinen Kontoauszug hoch und sieh in Sekunden, wohin dein Geld fließt – "
+              "automatisch sortiert, mit Abos, Budgets und einem Monatsbericht.")
+DATENSCHUTZ = "Deine Daten bleiben bei dir und werden nirgends gespeichert."
+
+# Kleine Stil-Ergänzungen, die Streamlit nicht über config.toml anbietet.
+CSS = """
+<style>
+/* Überlange Wörter oder Namen umbrechen statt rechts aus dem Bild laufen.
+   "break-word" trennt nur, wenn ein Wort allein nicht in die Zeile passt. */
+[data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"] {
+    overflow-wrap: break-word;
+    min-width: 0;
+}
+/* KPI-Werte nicht mit "…" abschneiden, sondern notfalls in die nächste Zeile umbrechen. */
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] > div,
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] * {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+/* Etwas weniger Leerraum oben im Hauptbereich. */
+[data-testid="stMainBlockContainer"] { padding-top: 2.5rem; }
+</style>
+"""
 
 
 def _euro(wert: float) -> str:
@@ -47,10 +75,9 @@ def _euro_differenz(wert: float) -> str:
 
 
 def _waehle_zeitraum(buchungen: pd.DataFrame) -> pd.Period | None:
-    """Auswahlfeld oben: ein Monat oder alle Monate (None)."""
+    """Auswahlfeld in der Seitenleiste: ein Monat oder alle Monate (None)."""
     optionen = [None] + kennzahlen.monate(buchungen)
-    spalte, _ = st.columns([1, 3])  # schmales Feld statt über die ganze Breite
-    return spalte.selectbox(
+    return st.sidebar.selectbox(
         "Zeitraum",
         optionen,
         format_func=lambda m: "Alle Monate" if m is None else kennzahlen.monat_text(m),
@@ -124,7 +151,8 @@ def _zeige_uebersicht(
         if nach_kategorie.empty:
             st.info("Keine Ausgaben in diesem Zeitraum.")
         else:
-            st.plotly_chart(diagramme.ausgaben_nach_kategorie(nach_kategorie, design))
+            st.plotly_chart(diagramme.ausgaben_nach_kategorie(nach_kategorie, design),
+                            config=diagramme.KONFIG)
             with st.expander("Als Tabelle"):
                 st.dataframe(
                     nach_kategorie.rename(columns={"kategorie": "Kategorie", "betrag": "Ausgaben"}),
@@ -133,7 +161,7 @@ def _zeige_uebersicht(
                 )
     with rechts:
         if not top.empty:
-            st.plotly_chart(diagramme.top_empfaenger(top, design))
+            st.plotly_chart(diagramme.top_empfaenger(top, design), config=diagramme.KONFIG)
             with st.expander("Als Tabelle"):
                 st.dataframe(
                     top.rename(columns={
@@ -145,7 +173,8 @@ def _zeige_uebersicht(
 
     # Der Monatsverlauf zeigt immer alle Monate; der gewählte ist hinterlegt.
     uebersicht = kennzahlen.monatsuebersicht(alle_buchungen)
-    st.plotly_chart(diagramme.einnahmen_ausgaben_pro_monat(uebersicht, monat, design))
+    st.plotly_chart(diagramme.einnahmen_ausgaben_pro_monat(uebersicht, monat, design),
+                    config=diagramme.KONFIG)
     with st.expander("Als Tabelle"):
         tabelle = uebersicht.assign(
             monat=uebersicht["monat"].map(kennzahlen.monat_text),
@@ -289,12 +318,13 @@ def _zeige_abos(buchungen: pd.DataFrame) -> None:
 # Reiter "Budgets"
 # ---------------------------------------------------------------------------
 
-# Ampelfarben mit Symbol, damit die Bedeutung nicht nur an der Farbe hängt.
+# Ampel: Farbe aus dem gemeinsamen Farbschema (farben.py) plus Symbol,
+# damit die Bedeutung nicht nur an der Farbe hängt.
 AMPEL = {
-    budgets.GRUEN: ("#2e9e5b", "🟢"),
-    budgets.GELB: ("#e0a100", "🟡"),
-    budgets.ROT: ("#d64545", "🔴"),
-    budgets.FIX: ("#8a8a8a", "⚪"),
+    budgets.GRUEN: ("gut", "🟢"),
+    budgets.GELB: ("warnung", "🟡"),
+    budgets.ROT: ("schlecht", "🔴"),
+    budgets.FIX: ("neutral", "⚪"),
 }
 
 
@@ -309,7 +339,8 @@ def _aktuelle_budgets(modus: str) -> dict[str, float]:
 
 def _budget_zeile(zeile) -> None:
     """Kategorie, farbiger Fortschrittsbalken und Beträge in einer Zeile."""
-    farbe, symbol = AMPEL[zeile["ampel"]]
+    farb_name, symbol = AMPEL[zeile["ampel"]]
+    farbe = farben(st.context.theme.type)[farb_name]
     breite = min(zeile["anteil"], 1.0) * 100
     balken = (
         '<div style="background:rgba(128,128,128,0.2);border-radius:6px;height:14px;'
@@ -501,7 +532,8 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
 
     schluessel = _api_schluessel()
     ki_text = st.session_state.get(ki_schluessel)
-    links, rechts, _ = st.columns([1, 1, 2])
+    # Knöpfe nebeneinander, jeder so breit wie sein Text; bei wenig Platz rutschen sie untereinander.
+    knoepfe = st.container(horizontal=True)
     if schluessel is None:
         st.caption(
             "Optional: Mit einem Anthropic-API-Schlüssel kann eine KI den Text natürlicher "
@@ -509,9 +541,11 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
             "es fehlt nichts."
         )
     elif ki_text is None:
-        if links.button("Mit KI formulieren", type="primary", width="stretch",
-                        help=f"Schickt nur die berechneten Kennzahlen an {bericht.KI_MODELL_NAME} – "
-                             "keine Buchungen, keine Namen."):
+        if knoepfe.button(
+            "Mit KI formulieren", type="primary", icon=":material/auto_awesome:",
+            help=f"Schickt nur die berechneten Kennzahlen an {bericht.KI_MODELL_NAME} – "
+                 "keine Buchungen, keine Namen.",
+        ):
             with st.spinner("Die KI formuliert den Bericht …"):
                 try:
                     st.session_state[ki_schluessel] = bericht.ki_text(b, schluessel)
@@ -519,7 +553,7 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
                 except bericht.KIFehler as fehler:
                     st.error(str(fehler))
     else:
-        if links.button("Regel-Version zeigen", width="stretch"):
+        if knoepfe.button("Regel-Version zeigen"):
             del st.session_state[ki_schluessel]
             st.rerun()
 
@@ -533,13 +567,12 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
         st.markdown(text.replace("## ", "#### "))
         st.caption(f"Erstellt am {heute:%d.%m.%Y} – {herkunft}.")
 
-    # Ohne KI-Knopf steht der PDF-Knopf links, damit keine Lücke entsteht.
-    (rechts if schluessel else links).download_button(
+    knoepfe.download_button(
         "Bericht als PDF herunterladen",
+        icon=":material/download:",
         data=bericht.pdf_erstellen(titel, text, f"Erstellt am {heute:%d.%m.%Y} – {herkunft}."),
         file_name=f"monatsbericht_{berichts_monat}.pdf",
         mime="application/pdf",
-        width="stretch",
     )
 
     with st.expander("Welche Daten würden an die KI gehen?"):
@@ -548,7 +581,8 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
             "Platzhalter wie „[Abo 1]“ ersetzt; die echten Namen setzt die App erst danach "
             "auf deinem Rechner ein."
         )
-        st.json(b.fakten, expanded=False)
+        st.code(json.dumps(b.fakten, ensure_ascii=False, indent=2), language="json",
+                wrap_lines=True, height=300)
 
 
 def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
@@ -561,9 +595,10 @@ def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
     spalten[1].metric("Zeitraum von", von)
     spalten[2].metric("Zeitraum bis", bis)
     spalten[3].metric(
-        "Kategorisierungsquote",
+        "Kategorisiert",
         _prozent(kategorisierungsquote(buchungen)),
-        help=f"Anteil der Buchungen, die nicht in „{SONSTIGES}“ gelandet sind.",
+        help=f"Kategorisierungsquote: Anteil der Buchungen, die nicht in „{SONSTIGES}“ "
+             "gelandet sind.",
     )
 
 
@@ -575,16 +610,33 @@ def _zeige_buchungen(
     # Falls in den eigenen Regeln eine Kategorie steht, die es sonst nicht gibt.
     optionen = kategorien + sorted(set(anzeige["Kategorie"]) - set(kategorien))
 
-    # Die Version im Namen sorgt dafür, dass die Tabelle nach dem Speichern
-    # (oder Verwerfen) frisch gezeichnet wird.
+    # Die Version im Namen sorgt dafür, dass die Tabelle nach dem Verwerfen
+    # frisch gezeichnet wird. Der Zeitraum steht mit im Namen, damit eine offene
+    # Änderung beim Wechsel des Monats nicht in einer anderen Zeile landet.
     version = st.session_state.get("tabellen_version", 0)
+    tabellen_name = f"buchungen_{version}_{zeitraum}"
+
+    # Nach dem Speichern bleibt es dieselbe Tabelle – so springt sie nicht nach oben.
+    # Sie merkt sich die gespeicherten Änderungen weiter. Passen die nicht mehr zu
+    # den Daten (z. B. weil eine neue Regel dieselbe Zeile geändert hat), wird die
+    # Tabelle ausnahmsweise doch frisch gezeichnet.
+    gespeichert = st.session_state.setdefault("gespeicherte_zeilen", {}).get(tabellen_name, {})
+    if any(
+        zeile not in anzeige.index or anzeige.at[zeile, "Kategorie"] != kategorie
+        for zeile, kategorie in gespeichert.items()
+    ):
+        st.session_state["tabellen_version"] = version + 1
+        st.rerun()
+
     bearbeitet = st.data_editor(
         anzeige,
-        # Der Zeitraum steht mit im Namen, damit eine offene Änderung beim
-        # Wechsel des Monats nicht in einer anderen Zeile landet.
-        key=f"buchungen_{version}_{zeitraum}",
+        key=tabellen_name,
         hide_index=True,
         width="stretch",
+        # Die änderbare Kategorie steht weit vorne, damit man sie auch in schmalen
+        # Fenstern ohne seitliches Scrollen sieht. Der lange Verwendungszweck kommt zuletzt.
+        column_order=["Buchungstag", "Empfänger/Auftraggeber", "Betrag", "Kategorie",
+                      "Verwendungszweck"],
         disabled=[spalte for spalte in anzeige.columns if spalte != "Kategorie"],
         column_config={
             "Kategorie": st.column_config.SelectboxColumn(
@@ -599,7 +651,9 @@ def _zeige_buchungen(
 
     geaendert = list(bearbeitet.index[bearbeitet["Kategorie"] != anzeige["Kategorie"]])
     if geaendert:
-        _frage_nach_geltungsbereich(buchungen, bearbeitet, geaendert, standard_regeln, version)
+        _frage_nach_geltungsbereich(
+            buchungen, bearbeitet, geaendert, standard_regeln, version, tabellen_name
+        )
 
 
 def _frage_nach_geltungsbereich(
@@ -608,6 +662,7 @@ def _frage_nach_geltungsbereich(
     geaendert: list,
     standard_regeln: dict,
     version: int,
+    tabellen_name: str,
 ) -> None:
     """Zeigt geänderte Buchungen und fragt: nur diese Buchung oder als Regel?"""
     NUR_DIESE = "Nur diese Buchung"
@@ -653,6 +708,7 @@ def _frage_nach_geltungsbereich(
         return
 
     meldungen = []
+    gespeichert = st.session_state["gespeicherte_zeilen"].setdefault(tabellen_name, {})
     for zeile, geltung in auswahl.items():
         buchung = buchungen.loc[zeile]
         kategorie = bearbeitet.at[zeile, "Kategorie"]
@@ -667,9 +723,9 @@ def _frage_nach_geltungsbereich(
         else:
             speichere_einzel_korrektur(schluessel, kategorie)
             meldungen.append(f"Nur diese Buchung: {kategorie}")
+        gespeichert[zeile] = kategorie
 
     st.session_state["meldungen"] = meldungen
-    st.session_state["tabellen_version"] = version + 1
     st.rerun()
 
 
@@ -688,14 +744,77 @@ def _tabelle_fuer_anzeige(buchungen: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-# Volle Fensterbreite, damit KPIs und Diagramme nebeneinander Platz haben.
-st.set_page_config(page_title="Finanz-Dashboard", layout="wide")
-st.title("Finanz-Dashboard")
-st.write("Lade einen Kontoauszug hoch oder schau dir zuerst die Beispieldaten an.")
+# ---------------------------------------------------------------------------
+# Startseite und Seitenleiste
+# ---------------------------------------------------------------------------
 
-hochgeladen = st.file_uploader("Kontoauszug hochladen (CSV)", type=["csv"])
-if st.button("Mit Demo-Daten ausprobieren"):
+FEATURES = [
+    (":material/category:", "Automatisch sortiert",
+     "Jede Buchung landet in einer Kategorie. Korrekturen merkt sich die App mit einem Klick."),
+    (":material/autorenew:", "Abos im Blick",
+     "Wiederkehrende Zahlungen, Preiserhöhungen und gekündigte Abos werden erkannt."),
+    (":material/traffic:", "Budgets mit Ampel",
+     "Grün, gelb, rot: Du siehst sofort, wo es knapp wird – mit Hochrechnung bis Monatsende."),
+    (":material/description:", "Monatsbericht",
+     "Ein kurzes Fazit mit Spartipp, auf Wunsch als PDF zum Herunterladen."),
+]
+
+
+def _demo_starten() -> None:
     st.session_state["modus"] = "demo"
+
+
+def _startseite() -> None:
+    """Was man sieht, bevor Daten geladen sind."""
+    st.title(f"{APP_ICON} {APP_NAME}", anchor=False)
+    st.markdown(f"#### {APP_NUTZEN}")
+    st.write("")
+    # 2 x 2 Karten: bleibt auch in mittleren Fensterbreiten gut lesbar.
+    for reihe in (FEATURES[:2], FEATURES[2:]):
+        for spalte, (icon, titel, text) in zip(st.columns(2), reihe):
+            with spalte.container(border=True, height="stretch"):
+                st.markdown(f"##### {icon} {titel}")
+                st.caption(text)
+    st.write("")
+    st.info(
+        f"**{DATENSCHUTZ}** Die CSV wird nur im Arbeitsspeicher ausgewertet und nirgends "
+        "abgelegt – sobald du das Fenster schließt, ist sie weg.",
+        icon=":material/lock:",
+    )
+    st.button("Mit Demo-Daten ausprobieren", type="primary", icon=":material/play_arrow:",
+              on_click=_demo_starten, key="demo_start")
+    st.caption("… oder lade in der Seitenleiste einen Kontoauszug als CSV hoch "
+                    "(auf dem Handy über das Menü oben links).")
+
+
+def _seitenleiste_oben():
+    """App-Name, Upload und Demo-Knopf. Gibt die hochgeladene Datei zurück (oder None)."""
+    with st.sidebar:
+        st.markdown(f"## {APP_ICON} {APP_NAME}")
+        hochgeladen = st.file_uploader(
+            "Kontoauszug hochladen (CSV)", type=["csv"],
+            help="Den Export aus deinem Online-Banking als CSV-Datei.",
+        )
+        st.button("Mit Demo-Daten ausprobieren", icon=":material/play_arrow:", width="stretch",
+                  on_click=_demo_starten, key="demo_seitenleiste")
+    return hochgeladen
+
+
+def _seitenleiste_unten() -> None:
+    with st.sidebar:
+        st.divider()
+        st.caption(f":material/lock: {DATENSCHUTZ}")
+
+
+# ---------------------------------------------------------------------------
+# Ablauf der App
+# ---------------------------------------------------------------------------
+
+# Volle Fensterbreite, damit KPIs und Diagramme nebeneinander Platz haben.
+st.set_page_config(page_title=APP_NAME, page_icon=APP_ICON, layout="wide")
+st.html(CSS)
+
+hochgeladen = _seitenleiste_oben()
 
 # Eine neu ausgewählte Datei gewinnt. Der Demo-Knopf bleibt aktiv,
 # bis du eine andere Datei auswählst.
@@ -709,16 +828,16 @@ if datei_id and datei_id != st.session_state.get("letzte_datei"):
 modus = st.session_state.get("modus")
 if modus == "upload" and hochgeladen is not None:
     quelle = hochgeladen
-    quelle_text = "Deine hochgeladene Datei"
+    quelle_text = f"Deine Datei: {hochgeladen.name}"
 elif modus == "demo":
     quelle = DEMO_PFAD
-    quelle_text = "Demo-Daten"
+    quelle_text = "Demo-Daten (erfunden)"
 else:
     quelle = None
     quelle_text = ""
 
 if quelle is None:
-    st.info("Noch keine Daten geladen.")
+    _startseite()
 else:
     try:
         buchungen = lade_csv(quelle)
@@ -727,13 +846,17 @@ else:
     except Exception as fehler:
         st.error(f"Die Datei konnte nicht gelesen werden: {fehler}")
     else:
-        st.caption(quelle_text)
         for meldung in st.session_state.pop("meldungen", []):
             st.toast(meldung)
 
-        # Der Zeitraumfilter steht über den Reitern und gilt für Übersicht und Buchungen.
+        # Der Zeitraumfilter steht in der Seitenleiste und gilt für alle Reiter,
+        # die nach Monat filtern (Übersicht, Budgets, Bericht, Buchungen).
         monat = _waehle_zeitraum(buchungen)
+        st.sidebar.caption(f"Quelle: {quelle_text}")
         im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
+
+        st.title("Alle Monate" if monat is None else kennzahlen.monat_text(monat), anchor=False)
+        st.caption(f"{APP_NAME} · {quelle_text} · {len(im_zeitraum)} Buchungen")
 
         reiter_uebersicht, reiter_abos, reiter_budgets, reiter_bericht, reiter_buchungen = st.tabs(
             ["Übersicht", "Abos & Fixkosten", "Budgets", "Monatsbericht", "Buchungen"]
@@ -751,3 +874,5 @@ else:
             _zeige_buchungen(
                 im_zeitraum, alle_kategorien(standard_regeln), standard_regeln, str(monat)
             )
+
+_seitenleiste_unten()

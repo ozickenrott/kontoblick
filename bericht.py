@@ -47,6 +47,20 @@ MIN_UEBER_UEBLICH = 50.0
 MIN_VERGLEICHS_BUCHUNGEN = 5
 MAX_UNGEWOEHNLICHE = 3
 
+# Einmalige Sonderzahlungen (Weihnachtsgeld, Bonus …) – erkannt an Stichwörtern im
+# Verwendungszweck oder als zusätzliche Zahlung eines regelmäßigen Auftraggebers.
+SONDERZAHLUNG_STICHWOERTER = {
+    "Weihnachtsgeld": ["weihnachtsgeld", "sonderzahlung weihnachten", "weihnachtsgratifikation"],
+    "Urlaubsgeld": ["urlaubsgeld"],
+    "Bonus": ["bonus", "jahresbonus", "weihnachtsbonus", "leistungsbonus", "prämie", "praemie",
+              "jahresprämie", "leistungsprämie", "tantieme", "gratifikation",
+              "erfolgsbeteiligung"],
+    "Sonderzahlung": ["sonderzahlung", "13. gehalt", "13. monatsgehalt", "inflationsausgleich",
+                      "abfindung"],
+}
+MIN_SONDERZAHLUNG = 100.0   # kleinere Beträge sind keine Nachricht wert
+MIN_MONATE_REGELMAESSIG = 3  # so oft muss ein Auftraggeber schon gezahlt haben
+
 ABSCHNITTE = [
     "Kurzfazit", "Auffällige Veränderungen", "Ungewöhnliche Einzelbuchungen",
     "Budgets und Abos", "Spartipp",
@@ -156,6 +170,73 @@ def _veraenderungen(
         })
     zeilen.sort(key=lambda z: abs(z["differenz"]), reverse=True)
     return zeilen[:MAX_VERAENDERUNGEN]
+
+
+def _sonderzahlungs_art(text: str) -> str | None:
+    """Welche Art Sonderzahlung der Text nennt – oder None."""
+    text = text.lower()
+    for art, woerter in SONDERZAHLUNG_STICHWOERTER.items():
+        if any(re.search(r"(?<![a-zäöüß])" + re.escape(wort), text) for wort in woerter):
+            return art
+    return None
+
+
+def erkenne_sonderzahlungen(buchungen: pd.DataFrame, monat: pd.Period) -> pd.DataFrame:
+    """Einmalige Geldeingänge im Monat, z. B. Weihnachtsgeld oder ein Bonus.
+
+    Eine Buchung zählt als Sonderzahlung, wenn sie mindestens 100 € bringt und
+    1. ihr Verwendungszweck ein Stichwort nennt (Weihnachtsgeld, Bonus, Prämie …) oder
+    2. ein Auftraggeber, der schon in mindestens 3 früheren Monaten gezahlt hat
+       (z. B. der Arbeitgeber), diesen Monat ein zweites Mal zahlt. Die Zahlung,
+       die am wenigsten zum üblichen Betrag passt, ist dann die Sonderzahlung.
+
+    Ergebnis: Spalten art, betrag (Index = Index in buchungen).
+    """
+    perioden = buchungen["datum"].dt.to_period("M")
+    eingaenge = buchungen[(buchungen["betrag"] >= MIN_SONDERZAHLUNG) & (perioden == monat)]
+    treffer: dict = {}
+
+    for index, b in eingaenge.iterrows():
+        art = _sonderzahlungs_art(f"{b['verwendungszweck']} {b['empfaenger']}")
+        if art:
+            treffer[index] = art
+
+    frueher = buchungen[(buchungen["betrag"] > 0) & (perioden < monat)]
+    for empfaenger, gruppe in eingaenge[eingaenge["empfaenger"] != ""].groupby("empfaenger"):
+        rest = gruppe.drop(index=[i for i in gruppe.index if i in treffer])
+        alt = frueher[frueher["empfaenger"] == empfaenger]
+        if len(rest) < 2 or alt["datum"].dt.to_period("M").nunique() < MIN_MONATE_REGELMAESSIG:
+            continue
+        ueblich = alt["betrag"].median()
+        # Die Zahlung, die am besten zum üblichen Betrag passt, ist die reguläre.
+        regulaer = (rest["betrag"] - ueblich).abs().idxmin()
+        for index in rest.index.drop(regulaer):
+            treffer[index] = "Sonderzahlung"
+
+    return pd.DataFrame(
+        {"art": list(treffer.values()), "betrag": buchungen.loc[list(treffer), "betrag"].values},
+        index=list(treffer),
+    )
+
+
+def _sonderzahlungs_fakten(buchungen: pd.DataFrame, monat: pd.Period) -> dict | None:
+    """Summe der Sonderzahlungen und Kennzahlen, als hätte es sie nicht gegeben."""
+    gefunden = erkenne_sonderzahlungen(buchungen, monat)
+    if gefunden.empty:
+        return None
+    k = kennzahlen.berechne_kennzahlen(kennzahlen.filtere_monat(buchungen, monat))
+    summe = float(gefunden["betrag"].sum())
+    einnahmen_ohne = k.einnahmen - summe
+    return {
+        "zahlungen": [{"art": a, "betrag": _r(b)} for a, b in zip(gefunden["art"], gefunden["betrag"])],
+        "summe": _r(summe),
+        "einnahmen_ohne_sonderzahlung": _r(einnahmen_ohne),
+        "saldo_ohne_sonderzahlung": _r(k.saldo - summe),
+        "sparquote_ohne_sonderzahlung_prozent": (
+            round((einnahmen_ohne - k.ausgaben) / einnahmen_ohne * 100, 1)
+            if einnahmen_ohne > 0 else None
+        ),
+    }
 
 
 def _wiederkehrende_indizes(gefunden: pd.DataFrame) -> set:
@@ -334,6 +415,7 @@ def berechne_fakten(
         "monat": kennzahlen.monat_text(monat),
         "monat_laeuft_noch": laeuft,
         "aktuell": _monats_kennzahlen(buchungen, monat),
+        "sonderzahlungen": _sonderzahlungs_fakten(buchungen, monat),
         "vormonat": (
             {"monat": kennzahlen.monat_text(vormonat)} | _monats_kennzahlen(buchungen, vormonat)
             if vormonat in vergleich else None
@@ -366,6 +448,28 @@ def _richtung(
     return f"um {prozent(abs(anteil))} {mehr if anteil > 0 else weniger}"
 
 
+def _sonderzahlungs_saetze(s: dict | None) -> list[str]:
+    """z. B. "Darin steckt eine einmalige Sonderzahlung (Weihnachtsgeld) von 600,00 €." """
+    if s is None:
+        return []
+    arten = list(dict.fromkeys(z["art"] for z in s["zahlungen"]))  # ohne Doppelte
+    welche = " und ".join(arten)
+    if len(s["zahlungen"]) == 1:
+        satz = f"Darin steckt eine einmalige Sonderzahlung ({welche}) von **{euro(s['summe'])}**."
+    else:
+        satz = (f"Darin stecken {len(s['zahlungen'])} einmalige Sonderzahlungen ({welche}) "
+                f"von zusammen **{euro(s['summe'])}**.")
+    ohne = s["sparquote_ohne_sonderzahlung_prozent"]
+    if ohne is None:
+        zweiter = "Ohne sie hättest du keine Einnahmen gehabt."
+    elif s["saldo_ohne_sonderzahlung"] >= 0:
+        zweiter = f"Ohne sie läge deine Sparquote bei **{prozent(ohne)}**."
+    else:
+        zweiter = (f"Ohne sie hättest du {euro(-s['saldo_ohne_sonderzahlung'])} mehr ausgegeben "
+                   "als eingenommen.")
+    return [satz, zweiter]
+
+
 def _kurzfazit(f: dict) -> list[str]:
     a = f["aktuell"]
     bisher = " bisher" if f["monat_laeuft_noch"] else ""
@@ -380,6 +484,7 @@ def _kurzfazit(f: dict) -> list[str]:
                       f"**{prozent(a['sparquote_prozent'])}**.")
     else:
         saetze.append(f"Du hast {euro(-a['saldo'])} mehr ausgegeben als eingenommen.")
+    saetze += _sonderzahlungs_saetze(f["sonderzahlungen"])
 
     if f["monat_laeuft_noch"]:
         hochrechnung = (f["budget"] or {}).get("hochrechnung_monatsende")
@@ -395,8 +500,12 @@ def _kurzfazit(f: dict) -> list[str]:
     if v:
         satz = (f"Im Vergleich zum {v['monat']} sind deine Ausgaben "
                 f"{_richtung(a['ausgaben'], v['ausgaben'], 'gestiegen', 'gesunken')}, "
-                f"die Einnahmen {_richtung(a['einnahmen'], v['einnahmen'], 'gestiegen', 'gesunken')}.")
-        saetze.append(satz)
+                f"die Einnahmen {_richtung(a['einnahmen'], v['einnahmen'], 'gestiegen', 'gesunken')}")
+        s = f["sonderzahlungen"]
+        plus = a["einnahmen"] - v["einnahmen"]
+        if s and plus > 0 and s["summe"] >= plus / 2:
+            satz += " – vor allem wegen der Sonderzahlung"
+        saetze.append(satz + ".")
     d = f["durchschnitt_vormonate"]
     if d:
         zeitraum = "Vormonat" if d["anzahl_monate"] == 1 else f"letzten {d['anzahl_monate']} Monate"
@@ -552,7 +661,9 @@ Regeln:
 - Ist eine Liste leer oder ein Wert null, sag kurz, dass es dazu nichts Auffälliges gibt.
 - Fett (**so**) nur für die wichtigsten Zahlen. Keine Titelzeile, keine Einleitung, kein Schlusswort.
 - Bedeutung der Felder: veraenderungen_nach_kategorie vergleicht mit dem Durchschnitt der
-  Vormonate; faktor = so viel Mal höher als üblich; budget.ueberschritten = über 100 %;
+  Vormonate; sonderzahlungen = einmalige Geldeingänge (z. B. Weihnachtsgeld, Bonus) – ist der
+  Wert nicht null, erwähne sie im Kurzfazit und nenne sparquote_ohne_sonderzahlung_prozent;
+  faktor = so viel Mal höher als üblich; budget.ueberschritten = über 100 %;
   fixe_kategorien_ohne_ampel bestehen überwiegend aus Fixkosten und sind kein Warnsignal;
   spartipp.art nennt die Art des Tipps; typisch_pro_monat ist der Median der letzten 3 Monate."""
 
@@ -591,6 +702,9 @@ def ki_text(bericht: Bericht, api_schluessel: str) -> str:
     text = "".join(block.text for block in antwort.content if block.type == "text").strip()
     if not text:
         raise KIFehler("Die KI hat keinen Text geliefert.")
+    # Eingerückte Zeilen wären in Markdown ein Code-Block ohne Zeilenumbruch –
+    # der Text liefe dann rechts aus dem Bild. Darum Einrückungen entfernen.
+    text = "\n".join(zeile.strip() for zeile in text.splitlines())
     # Sicherheitshalber eine Titelzeile ("# ...") entfernen – den Titel setzt die App.
     return re.sub(r"^# .*\n+", "", text)
 

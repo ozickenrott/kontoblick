@@ -1,0 +1,43 @@
+# Einheitliches, ruhiges Farbschema für die ganze App.
+# Die gleichen Farben stehen in farben.py – dort holen sich die Diagramme sie.
+# Regel: eine Akzentfarbe (Blau). Grün und Rot nur für gut / schlecht.
+
+[client]
+# Keine Entwickler-Knöpfe ("Deploy") oben rechts – die App soll wie ein fertiges Produkt wirken.
+toolbarMode = "minimal"
+
+[theme]
+baseRadius = "0.6rem"
+# Etwas kleinere KPI-Zahlen, damit Beträge wie "38.904,12 €" auch in 4 Spalten passen.
+metricValueFontSize = "1.75rem"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+
+[theme.light]
+primaryColor = "#2f6db5"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f5f8"
+textColor = "#1f2933"
+borderColor = "#e1e5eb"
+greenColor = "#2e9e5b"
+redColor = "#d64545"
+yellowColor = "#d99a00"
+blueColor = "#2f6db5"
+chartCategoricalColors = ["#2f6db5", "#a9c1e0", "#6b7684", "#c7ced8"]
+
+[theme.light.sidebar]
+backgroundColor = "#f3f5f8"
+
+[theme.dark]
+primaryColor = "#5b93d6"
+backgroundColor = "#14171c"
+secondaryBackgroundColor = "#1f242b"
+textColor = "#e6e9ee"
+borderColor = "#2e353f"
+greenColor = "#3fb871"
+redColor = "#e05d5d"
+yellowColor = "#e0b030"
+blueColor = "#5b93d6"
+chartCategoricalColors = ["#5b93d6", "#3e5573", "#9aa4b2", "#4a525e"]
+
+[theme.dark.sidebar]
+backgroundColor = "#1a1e24"

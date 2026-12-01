@@ -2,23 +2,22 @@
 
 Hier wird nur gezeichnet – die Zahlen kommen fertig aus kennzahlen.py.
 
-Farben: Jede Farbe steht immer für dasselbe Ding – Einnahmen blau, Ausgaben
-orange, Sparquote violett. Für helles und dunkles Design gibt es je eine
-passend abgestufte Variante.
+Farben kommen aus farben.py (einheitliches Schema für die ganze App):
+Ausgaben in der Akzentfarbe, Einnahmen in einem hellen Ton derselben Farbe.
+Grün und Rot nur für gut/schlecht – hier: Sparquote über bzw. unter null.
 """
 
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from farben import farben as _farben
 from kennzahlen import monat_kurz
 
-FARBEN = {
-    "hell": {"einnahmen": "#2a78d6", "ausgaben": "#eb6834", "sparquote": "#6250d6",
-             "markierung": "rgba(0,0,0,0.06)", "nulllinie": "#a3a29b"},
-    "dunkel": {"einnahmen": "#3987e5", "ausgaben": "#d95926", "sparquote": "#9085e9",
-               "markierung": "rgba(255,255,255,0.08)", "nulllinie": "#6b6a64"},
-}
+# Ohne plotly-Werkzeugleiste: Sie verdeckt sonst die Titel. Vollbild bietet Streamlit selbst.
+KONFIG = {"displayModeBar": False}
+
+MAX_NAME = 24  # Zeichen pro Name in den Ranglisten
 
 # Deutsche Zahlen: Komma als Dezimal-, Punkt als Tausendertrennzeichen.
 _GRUNDLAYOUT = dict(
@@ -29,38 +28,51 @@ _GRUNDLAYOUT = dict(
 )
 
 
-def _farben(design: str) -> dict[str, str]:
-    return FARBEN["dunkel" if design == "dark" else "hell"]
-
-
 def _waagerechte_balken(
     namen: pd.Series, betraege: pd.Series, hover_extra: list[str], titel: str, farbe: str
 ) -> go.Figure:
-    """Rangliste als liegende Balken, größter oben, Betrag am Balkenende."""
-    hoehe = 80 + 32 * len(namen)
+    """Rangliste als liegende Balken, größter oben, Betrag am Balkenende.
+
+    Die Namen stehen klein über dem Balken statt links daneben. So braucht das
+    Diagramm kaum Breite und nichts wird abgeschnitten – auch nicht auf dem Handy.
+    """
+    zeile = 46  # Pixel pro Eintrag (Name + Balken)
+    positionen = list(range(len(namen)))
+    # Sehr lange Namen kürzen; der volle Name steht im Tooltip.
+    kurz = [n if len(n) <= MAX_NAME else n[: MAX_NAME - 1] + "…" for n in namen]
     fig = go.Figure(
         go.Bar(
             x=betraege,
-            y=namen,
+            y=positionen,
             orientation="h",
+            width=0.42,
             marker=dict(color=farbe),
             texttemplate="%{x:,.0f} €",
             textposition="outside",
             cliponaxis=False,
-            customdata=hover_extra,
-            hovertemplate="<b>%{y}</b><br>%{x:,.2f} €<br>%{customdata}<extra></extra>",
+            customdata=list(zip(namen, hover_extra)),
+            hovertemplate="<b>%{customdata[0]}</b><br>%{x:,.2f} €<br>%{customdata[1]}<extra></extra>",
         )
     )
+    for position, name in zip(positionen, kurz):
+        fig.add_annotation(
+            x=0, y=position, xref="x", yref="y", text=name, showarrow=False,
+            xanchor="left", yanchor="bottom", yshift=zeile * 0.21, font=dict(size=13),
+        )
     fig.update_layout(
         **_GRUNDLAYOUT,
-        title=titel,
-        height=hoehe,
-        bargap=0.35,
+        height=60 + zeile * len(namen),
         showlegend=False,
     )
-    # Platz rechts lassen, damit die Beträge am Balkenende nicht abgeschnitten werden.
-    fig.update_xaxes(showticklabels=False, showgrid=False, range=[0, betraege.max() * 1.25])
-    fig.update_yaxes(autorange="reversed", title=None)
+    fig.update_layout(
+        title=dict(text=titel, font=dict(size=16)),
+        # Rechts fester Rand in Pixeln für die Beträge am Balkenende.
+        margin=dict(l=4, r=70, t=50, b=4),
+    )
+    fig.update_xaxes(showticklabels=False, showgrid=False, zeroline=False,
+                     range=[0, betraege.max() * 1.02])
+    fig.update_yaxes(showticklabels=False, showgrid=False, zeroline=False,
+                     autorange="reversed", range=None)
     return fig
 
 
@@ -69,7 +81,7 @@ def ausgaben_nach_kategorie(tabelle: pd.DataFrame, design: str) -> go.Figure:
     anteile = [f"{b / gesamt * 100:.1f} % der Ausgaben".replace(".", ",") for b in tabelle["betrag"]]
     return _waagerechte_balken(
         tabelle["kategorie"], tabelle["betrag"], anteile,
-        "Ausgaben nach Kategorie", _farben(design)["ausgaben"],
+        "Ausgaben nach Kategorie", _farben(design)["akzent"],
     )
 
 
@@ -77,7 +89,7 @@ def top_empfaenger(tabelle: pd.DataFrame, design: str) -> go.Figure:
     anzahl = [f"{n} Buchung" + ("" if n == 1 else "en") for n in tabelle["buchungen"]]
     return _waagerechte_balken(
         tabelle["empfaenger"], tabelle["betrag"], anzahl,
-        f"Top {len(tabelle)} Empfänger nach Ausgaben", _farben(design)["ausgaben"],
+        f"Top {len(tabelle)} Empfänger nach Ausgaben", _farben(design)["akzent"],
     )
 
 
@@ -97,11 +109,12 @@ def einnahmen_ausgaben_pro_monat(
         rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.12,
         subplot_titles=("Einnahmen und Ausgaben pro Monat", "Sparquote"),
     )
-    for spalte, name in (("einnahmen", "Einnahmen"), ("ausgaben", "Ausgaben")):
+    for spalte, name, farbe in (("einnahmen", "Einnahmen", farben["akzent_hell"]),
+                                ("ausgaben", "Ausgaben", farben["akzent"])):
         fig.add_trace(
             go.Bar(
                 x=monate, y=uebersicht[spalte], name=name,
-                marker=dict(color=farben[spalte]),
+                marker=dict(color=farbe),
                 hovertemplate=f"{name}: %{{y:,.2f}} €<extra></extra>",
             ),
             row=1, col=1,
@@ -110,8 +123,12 @@ def einnahmen_ausgaben_pro_monat(
         go.Scatter(
             x=monate, y=sparquote_prozent, name="Sparquote",
             mode="lines+markers",
-            line=dict(color=farben["sparquote"], width=2),
-            marker=dict(size=8),
+            line=dict(color=farben["linie"], width=2),
+            # Punkt grün, wenn etwas übrig blieb – rot, wenn du im Minus warst.
+            marker=dict(size=9, color=[
+                farben["gut"] if wert >= 0 else farben["schlecht"]
+                for wert in sparquote_prozent.fillna(0)
+            ]),
             hovertemplate="Sparquote: %{y:,.1f} %<extra></extra>",
             showlegend=False,  # das Feld hat seine eigene Überschrift
         ),
@@ -135,9 +152,12 @@ def einnahmen_ausgaben_pro_monat(
         bargap=0.3,
         bargroupgap=0.08,
         hovermode="x unified",
-        # Links oben, damit die plotly-Werkzeugleiste (rechts oben) sie nicht verdeckt.
-        legend=dict(orientation="h", yanchor="bottom", y=1.06, xanchor="left", x=0),
+        # Rechts oben, in einer Zeile mit dem Titel (links).
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
+    # Feldüberschriften links und so groß wie die übrigen Diagrammtitel.
+    fig.update_annotations(font_size=16, x=0, xanchor="left")
+    fig.update_yaxes(gridcolor=farben["raster"])
     fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", row=1, col=1)
     fig.update_yaxes(ticksuffix=" %", tickformat=",.0f", row=2, col=1)
     return fig

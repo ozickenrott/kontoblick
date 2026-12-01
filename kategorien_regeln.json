@@ -1,6 +1,6 @@
 {
   "Einnahmen": {
-    "Einkommen": ["lohn", "gehalt", "bezüge", "bezuege", "sonderzahlung", "weihnachtsgeld", "urlaubsgeld", "rente", "kindergeld", "bafög", "bafoeg", "arbeitsagentur", "steuererstattung", "finanzamt erstattung"],
+    "Einkommen": ["lohn", "gehalt", "bezüge", "bezuege", "sonderzahlung", "weihnachtsgeld", "urlaubsgeld", "bonus", "jahresbonus", "weihnachtsbonus", "prämie", "praemie", "tantieme", "gratifikation", "rente", "kindergeld", "bafög", "bafoeg", "arbeitsagentur", "steuererstattung", "finanzamt erstattung"],
     "Erstattungen & Rückzahlungen": ["geld von", "erstattung", "rückerstattung", "rueckerstattung", "rückzahlung", "rueckzahlung", "rückbuchung", "rueckbuchung", "rücküberweisung", "rueckueberweisung", "gutschrift", "retoure", "storno", "zurück", "zurueck"]
   },
   "Ausgaben": {

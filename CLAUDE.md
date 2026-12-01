@@ -20,6 +20,8 @@ und vorzeigbar sein.
   (Regeln getrennt nach Einnahmen und Ausgaben)
 - `kennzahlen.py` – berechnet KPIs und Tabellen für die Diagramme (keine Oberfläche)
 - `diagramme.py` – baut die plotly-Diagramme
+- `farben.py` + `.streamlit/config.toml` – einheitliches Farbschema (eine Akzentfarbe,
+  Grün/Rot nur für gut/schlecht); beide müssen zusammenpassen
 - `abos.py` – erkennt Abos und Fixkosten (wiederkehrende Zahlungen)
 - `budgets.py` – Monatsbudgets mit Ampel und Hochrechnung
 - `bericht.py` – Monatsbericht (Regeln, optional KI) und PDF
