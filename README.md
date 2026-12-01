@@ -9,7 +9,7 @@
 
 **Kontoblick zeigt dir in Sekunden, wohin dein Geld fließt – aus einem ganz normalen Kontoauszug.**
 
-🔗 **Live-Demo:** [LINK ZUR STREAMLIT-APP EINFÜGEN](https://example.streamlit.app)
+🔗 **Live-Demo:** [kontoblick.streamlit.app](https://kontoblick.streamlit.app/)
 
 ---
 
