@@ -1,0 +1,10 @@
+# Virtuelle Umgebung (installierte Python-Pakete)
+.venv/
+
+# Echte Kontoauszüge – niemals ins Repository hochladen
+private_daten/
+
+# Python-Zwischendateien
+__pycache__/
+*.pyc
+.DS_Store
