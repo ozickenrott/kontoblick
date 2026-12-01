@@ -323,3 +323,20 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
   - Das KI-Daten-JSON scrollte seitlich; jetzt bricht es um.
 - Vorsorglich: Texte brechen überlange Wörter um, und ein KI-Text verliert Einrückungen
   (eingerückte Zeilen wären in Markdown ein Code-Block ohne Umbruch).
+
+## 24. Keine Erklärtexte auf der Oberfläche – Hilfe steckt in „?“-Tooltips
+- Die App zeigt nur noch Inhalte, keine Tipps oder Anmerkungen mehr (z. B. „Tipp: Doppelklick …“,
+  „Erstellt am …“, Ampel-Legende als Fließtext, „Für „Alle Monate“ gibt es keinen Vergleich …“).
+  **Warum:** Dauerhafte Hinweise machen das Dashboard unruhig; wer die App kennt, braucht sie nicht.
+- Was für die Bedienung wichtig ist, steht jetzt in einem dezenten „?“-Tooltip:
+  - Abo-Erkennungsregel → an den Überschriften „Fixkosten“ und „Abos“
+  - Ampel-Legende und „Alle Monate = letzter vollständiger Monat“ → an der Budget-Überschrift
+  - Regel-Text / optionale KI und „Alle Monate“ → an der Bericht-Überschrift
+  - Doppelklick zum Ändern → an der Spalte „Kategorie“
+  - Demo-Budgets gelten nur bis zum Neuladen / Speicherort → am Knopf „Speichern“ der Budgets
+  - Upload-Hinweis → am Demo-Knopf der Startseite; Details zum Datenschutz → am
+    Datenschutz-Hinweis in der Seitenleiste
+- „Vorschlag eingetragen“ bei den Budgets ist jetzt eine kurze Einblendung statt eines Kastens.
+- Sichtbar bleiben: der Hinweis „Demo-Daten (erfunden)“ (einmal oben), der Datenschutz-Hinweis
+  und echte Meldungen wie Preiserhöhungen, Fehler oder leere Zustände („Keine Ausgaben …“).
+- Im PDF bleibt die Fußzeile „Erstellt am …“ – in einem Dokument zum Weitergeben ist sie sinnvoll.

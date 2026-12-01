@@ -129,11 +129,6 @@ def _zeige_kpis(buchungen: pd.DataFrame, monat: pd.Period | None) -> None:
         hilfe="Saldo geteilt durch Einnahmen. Die Veränderung steht in Prozentpunkten (Pp.).",
     )
 
-    if monat is None:
-        st.caption("Für „Alle Monate“ gibt es keinen Vergleich zum Vormonat.")
-    elif vorher is None:
-        st.caption("Für den ersten Monat gibt es keinen Vormonat zum Vergleichen.")
-
 
 def _zeige_uebersicht(
     alle_buchungen: pd.DataFrame, monat: pd.Period | None
@@ -197,9 +192,16 @@ def _datum(wert) -> str:
     return pd.Timestamp(wert).strftime("%d.%m.%Y")
 
 
+ABO_ERKENNUNG = (
+    "Automatisch erkannt: gleicher Empfänger, mindestens 3 Zahlungen, regelmäßiger Abstand "
+    "(monatlich, vierteljährlich oder jährlich) und ungefähr gleicher Betrag (±10 %). "
+    "Nutzt immer alle Monate, unabhängig vom Zeitraumfilter."
+)
+
+
 def _zeige_abo_tabelle(titel: str, tabelle: pd.DataFrame) -> None:
     """Tabelle für aktive Fixkosten oder Abos."""
-    st.subheader(titel)
+    st.subheader(titel, help=ABO_ERKENNUNG, anchor=False)
     if tabelle.empty:
         st.info(f"Keine {titel} erkannt.")
         return
@@ -232,10 +234,6 @@ def _zeige_beendete_abos(beendet: pd.DataFrame) -> None:
         return
     ersparnis = beendet["pro_jahr"].sum()
     with st.expander(f"Beendete Abos ({len(beendet)}) – Ersparnis {_euro(ersparnis)} pro Jahr"):
-        st.caption(
-            "Hier landen wiederkehrende Zahlungen, deren nächste Zahlung ausgeblieben ist – "
-            "wahrscheinlich gekündigt. Sie zählen in keiner Summe und keiner Kennzahl mit."
-        )
         anzeige = pd.DataFrame({
             "Name": beendet["name"],
             "Kategorie": beendet["kategorie"],
@@ -259,12 +257,6 @@ def _zeige_beendete_abos(beendet: pd.DataFrame) -> None:
 
 def _zeige_abos(buchungen: pd.DataFrame) -> None:
     """Reiter "Abos & Fixkosten": Kacheln, Warnungen und zwei Tabellen."""
-    st.caption(
-        "Wiederkehrende Zahlungen werden automatisch erkannt: gleicher Empfänger, mindestens "
-        "3 Zahlungen, regelmäßiger Abstand (monatlich, vierteljährlich oder jährlich) und "
-        "ungefähr gleicher Betrag (±10 %). Dieser Reiter nutzt immer alle Monate, "
-        "unabhängig vom Zeitraumfilter."
-    )
     gefunden = abos.erkenne_abos(buchungen)
     if gefunden.empty:
         st.info("Keine wiederkehrenden Zahlungen gefunden.")
@@ -304,8 +296,7 @@ def _zeige_abos(buchungen: pd.DataFrame) -> None:
         st.info(
             f"**Möglicherweise gekündigt:** {abo['name']} – die Zahlung um den "
             f"{_datum(abo['naechste_zahlung'])} ist ausgeblieben "
-            f"(letzte Zahlung am {_datum(abo['letzte_zahlung'])}, {_euro(abo['betrag'])}). "
-            "Details unter „Beendete Abos“.",
+            f"(letzte Zahlung am {_datum(abo['letzte_zahlung'])}, {_euro(abo['betrag'])}).",
             icon="❓",
         )
 
@@ -378,16 +369,17 @@ def _zeige_budgets(
         return
 
     laeuft = not budgets.ist_vorbei(anzeige_monat, heute)
+    hinweis = "Bei „Alle Monate“ siehst du den letzten vollständigen Monat.\n\n" if monat is None else ""
     st.subheader(
-        f"Budgets für {kennzahlen.monat_text(anzeige_monat)}" + (" (läuft noch)" if laeuft else "")
+        f"Budgets für {kennzahlen.monat_text(anzeige_monat)}" + (" (läuft noch)" if laeuft else ""),
+        anchor=False,
+        help=f"{hinweis}Ampel: 🟢 unter 80 % · 🟡 80–100 % · 🔴 über 100 % des Budgets · "
+             "⚪ fix = überwiegend Fixkosten, ohne Ampel",
     )
-    hinweis = "Bei „Alle Monate“ siehst du den letzten vollständigen Monat. " if monat is None else ""
-    st.caption(f"{hinweis}Ampel: 🟢 unter 80 % · 🟡 80–100 % · 🔴 über 100 % des Budgets · "
-               "⚪ fix = überwiegend Fixkosten, ohne Ampel")
 
     stand = budgets.budget_stand(buchungen, aktuelle, anzeige_monat, heute)
     if stand.empty:
-        st.info("Noch keine Budgets festgelegt. Lege sie unten fest oder lass sie dir vorschlagen.")
+        st.info("Noch keine Budgets festgelegt.")
     else:
         z = budgets.zusammenfassung(stand)
         spalten = st.columns(4)
@@ -398,10 +390,10 @@ def _zeige_budgets(
             help=f"Ausgaben in Kategorien mit Budget – {_prozent(z.ausgegeben / z.gesamtbudget)} "
                  "des Gesamtbudgets.",
         )
-        spalten[2].metric("Kategorien im roten Bereich",
+        spalten[2].metric("Rote Kategorien",
                           f"{z.rote_kategorien} von {z.kategorien_mit_ampel}",
-                          help="Kategorien mit überwiegend Fixkosten (grau, „fix“) zählen "
-                               "hier nicht mit.")
+                          help="Kategorien über 100 % ihres Budgets. Kategorien mit überwiegend "
+                               "Fixkosten (grau, „fix“) zählen hier nicht mit.")
         if z.hochrechnung is not None:
             spalten[3].metric(
                 "Hochrechnung Monatsende", _euro(z.hochrechnung),
@@ -431,11 +423,6 @@ def _budgets_bearbeiten(
     entwurf_schluessel = f"budget_entwurf_{modus}"
 
     with st.expander("Budgets festlegen", expanded=offen or entwurf_schluessel in st.session_state):
-        if modus == "demo":
-            st.caption("Demo-Modus: Änderungen gelten nur bis zum Neuladen der Seite. "
-                       "Die Demo-Budgets bleiben unverändert.")
-        else:
-            st.caption("Deine Budgets werden in `private_daten/budgets.json` gespeichert.")
 
         if st.button("Budgets vorschlagen",
                      help="Durchschnitt der letzten 3 vollständigen Monate, leicht aufgerundet."):
@@ -443,12 +430,11 @@ def _budgets_bearbeiten(
                 buchungen, kategorien, date.today()
             )
             st.session_state["budget_version"] = version + 1
+            st.session_state["meldungen"] = ["Vorschlag eingetragen – prüfen und speichern"]
             st.rerun()
 
         entwurf = st.session_state.get(entwurf_schluessel)
         basis = entwurf if entwurf is not None else aktuelle
-        if entwurf is not None:
-            st.info("Vorschlag eingetragen. Prüfe die Werte und klicke auf „Speichern“.")
 
         # Eigene Kategorien aus alten Budgets nicht verlieren.
         alle = kategorien + sorted(set(basis) - set(kategorien))
@@ -470,8 +456,11 @@ def _budgets_bearbeiten(
         )
 
         spalte_speichern, spalte_verwerfen = st.columns(2)
-        speichern = spalte_speichern.button("Speichern", type="primary", width="stretch",
-                                            key="budget_speichern")
+        speichern = spalte_speichern.button(
+            "Speichern", type="primary", width="stretch", key="budget_speichern",
+            help="Demo-Modus: Änderungen gelten nur bis zum Neuladen der Seite."
+            if modus == "demo" else "Deine Budgets werden in `private_daten/budgets.json` gespeichert.",
+        )
         verwerfen = spalte_verwerfen.button("Verwerfen", width="stretch", key="budget_verwerfen")
 
     if verwerfen:
@@ -526,21 +515,20 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
     ki_schluessel = "ki_bericht_" + hashlib.sha256(fakten_json.encode()).hexdigest()[:16]
 
     titel = f"Monatsbericht {kennzahlen.monat_text(berichts_monat)}"
-    st.subheader(titel)
-    if monat is None:
-        st.caption("Bei „Alle Monate“ siehst du den Bericht für den letzten vollständigen Monat.")
-
     schluessel = _api_schluessel()
+    hilfe = []
+    if monat is None:
+        hilfe.append("Bei „Alle Monate“ siehst du den Bericht für den letzten vollständigen Monat.")
+    if schluessel is None:
+        hilfe.append("Der Text wird kostenlos aus Regeln erstellt. Optional kann eine KI ihn mit "
+                     "einem Anthropic-API-Schlüssel natürlicher formulieren.")
+    st.subheader(titel, anchor=False, help="\n\n".join(hilfe) or None)
+
     ki_text = st.session_state.get(ki_schluessel)
     # Knöpfe nebeneinander, jeder so breit wie sein Text; bei wenig Platz rutschen sie untereinander.
     knoepfe = st.container(horizontal=True)
-    if schluessel is None:
-        st.caption(
-            "Optional: Mit einem Anthropic-API-Schlüssel kann eine KI den Text natürlicher "
-            "formulieren. Ohne Schlüssel erstellt die App den Bericht kostenlos aus Regeln – "
-            "es fehlt nichts."
-        )
-    elif ki_text is None:
+    # Ohne Schlüssel gibt es nur den Regel-Text und damit keinen KI-Knopf.
+    if schluessel is not None and ki_text is None:
         if knoepfe.button(
             "Mit KI formulieren", type="primary", icon=":material/auto_awesome:",
             help=f"Schickt nur die berechneten Kennzahlen an {bericht.KI_MODELL_NAME} – "
@@ -552,7 +540,7 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
                     st.rerun()
                 except bericht.KIFehler as fehler:
                     st.error(str(fehler))
-    else:
+    elif schluessel is not None:
         if knoepfe.button("Regel-Version zeigen"):
             del st.session_state[ki_schluessel]
             st.rerun()
@@ -565,7 +553,6 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
     with st.container(border=True):
         # Im Bericht stehen "##"-Überschriften; in der App kleiner darstellen.
         st.markdown(text.replace("## ", "#### "))
-        st.caption(f"Erstellt am {heute:%d.%m.%Y} – {herkunft}.")
 
     knoepfe.download_button(
         "Bericht als PDF herunterladen",
@@ -576,11 +563,6 @@ def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str)
     )
 
     with st.expander("Welche Daten würden an die KI gehen?"):
-        st.caption(
-            "Genau diese Kennzahlen – sonst nichts. Namen von Empfängern und Abos sind durch "
-            "Platzhalter wie „[Abo 1]“ ersetzt; die echten Namen setzt die App erst danach "
-            "auf deinem Rechner ein."
-        )
         st.code(json.dumps(b.fakten, ensure_ascii=False, indent=2), language="json",
                 wrap_lines=True, height=300)
 
@@ -640,13 +622,11 @@ def _zeige_buchungen(
         disabled=[spalte for spalte in anzeige.columns if spalte != "Kategorie"],
         column_config={
             "Kategorie": st.column_config.SelectboxColumn(
-                "Kategorie", options=optionen, required=True
+                "Kategorie", options=optionen, required=True,
+                help="Doppelklick, um die Kategorie zu ändern. Danach wählst du, ob die Änderung "
+                     "nur für diese Buchung gilt oder für alle Buchungen des Empfängers.",
             )
         },
-    )
-    st.caption(
-        "Tipp: Doppelklick auf eine Kategorie, um sie zu ändern. Danach wählst du, ob "
-        "die Änderung nur für diese Buchung gilt oder für alle Buchungen des Empfängers."
     )
 
     geaendert = list(bearbeitet.index[bearbeitet["Kategorie"] != anzeige["Kategorie"]])
@@ -776,15 +756,11 @@ def _startseite() -> None:
                 st.markdown(f"##### {icon} {titel}")
                 st.caption(text)
     st.write("")
-    st.info(
-        f"**{DATENSCHUTZ}** Die CSV wird nur im Arbeitsspeicher ausgewertet und nirgends "
-        "abgelegt – sobald du das Fenster schließt, ist sie weg.",
-        icon=":material/lock:",
-    )
+    st.info(f"**{DATENSCHUTZ}**", icon=":material/lock:")
     st.button("Mit Demo-Daten ausprobieren", type="primary", icon=":material/play_arrow:",
-              on_click=_demo_starten, key="demo_start")
-    st.caption("… oder lade in der Seitenleiste einen Kontoauszug als CSV hoch "
-                    "(auf dem Handy über das Menü oben links).")
+              on_click=_demo_starten, key="demo_start",
+              help="Eigene Daten: Kontoauszug als CSV in der Seitenleiste hochladen "
+                   "(auf dem Handy über das Menü oben links).")
 
 
 def _seitenleiste_oben():
@@ -803,7 +779,11 @@ def _seitenleiste_oben():
 def _seitenleiste_unten() -> None:
     with st.sidebar:
         st.divider()
-        st.caption(f":material/lock: {DATENSCHUTZ}")
+        st.caption(
+            f":material/lock: {DATENSCHUTZ}",
+            help="Die CSV wird nur im Arbeitsspeicher ausgewertet und nirgends abgelegt – "
+                 "sobald du das Fenster schließt, ist sie weg.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -828,13 +808,10 @@ if datei_id and datei_id != st.session_state.get("letzte_datei"):
 modus = st.session_state.get("modus")
 if modus == "upload" and hochgeladen is not None:
     quelle = hochgeladen
-    quelle_text = f"Deine Datei: {hochgeladen.name}"
 elif modus == "demo":
     quelle = DEMO_PFAD
-    quelle_text = "Demo-Daten (erfunden)"
 else:
     quelle = None
-    quelle_text = ""
 
 if quelle is None:
     _startseite()
@@ -852,11 +829,11 @@ else:
         # Der Zeitraumfilter steht in der Seitenleiste und gilt für alle Reiter,
         # die nach Monat filtern (Übersicht, Budgets, Bericht, Buchungen).
         monat = _waehle_zeitraum(buchungen)
-        st.sidebar.caption(f"Quelle: {quelle_text}")
         im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
 
         st.title("Alle Monate" if monat is None else kennzahlen.monat_text(monat), anchor=False)
-        st.caption(f"{APP_NAME} · {quelle_text} · {len(im_zeitraum)} Buchungen")
+        if modus == "demo":
+            st.caption("Demo-Daten (erfunden)")
 
         reiter_uebersicht, reiter_abos, reiter_budgets, reiter_bericht, reiter_buchungen = st.tabs(
             ["Übersicht", "Abos & Fixkosten", "Budgets", "Monatsbericht", "Buchungen"]
