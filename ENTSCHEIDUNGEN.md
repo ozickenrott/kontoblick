@@ -96,9 +96,43 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
   berühren – das hängt aber nur von der willkürlichen Skalierung ab und führt zu Fehlschlüssen.
 
 ## 12. Diagramme: Balken statt Donut, feste Farben
-- Ausgaben nach Kategorie als **liegende, sortierte Balken** statt Donut: Bei elf Kategorien
+- Ausgaben nach Kategorie als **liegende, sortierte Balken** statt Donut: Bei rund einem Dutzend Kategorien
   kann man Längen viel genauer vergleichen als Tortenstücke, und lange Namen passen daneben.
 - Feste Bedeutung der Farben: Einnahmen blau, Ausgaben orange, Sparquote violett –
   in jedem Diagramm gleich, mit eigenen Abstufungen für helles und dunkles Design.
 - Unter jedem Diagramm gibt es „Als Tabelle“ mit den genauen Zahlen.
 - Die App nutzt die volle Fensterbreite (`layout="wide"`), damit KPIs nicht abgeschnitten werden.
+
+## 13. Abo- und Fixkosten-Detektor: Erkennung ohne feste Liste
+- `abos.py` sucht wiederkehrende Zahlungen nur anhand der Buchungen, nicht anhand einer
+  Liste bekannter Anbieter. Eine Zahlung gilt als wiederkehrend, wenn alles zutrifft:
+  1. **Gleicher Empfänger** (nur Ausgaben). Ist die ganze Gruppe nicht regelmäßig
+     (z. B. Amazon: Prime-Abo plus einzelne Einkäufe), wird sie nach Verwendungszweck
+     (ohne Ziffern, damit „Miete 11/2026“ und „Miete 12/2026“ gleich sind) aufgeteilt.
+  2. **Mindestens 3 Zahlungen.**
+  3. **Regelmäßiger Abstand:** *jeder* Abstand passt zu einem Rhythmus –
+     monatlich 24–38 Tage, vierteljährlich 80–102 Tage, jährlich 345–385 Tage.
+     Die Toleranz fängt Verschiebungen durch Wochenenden ab.
+  4. **Ungefähr gleicher Betrag:** Die Beträge werden in Preisstufen eingeteilt
+     (±10 % zum ersten Betrag der Stufe). Jede Stufe außer der neuesten braucht
+     mindestens 2 Zahlungen. So bleibt eine echte Preisänderung erlaubt, schwankende
+     Einkäufe fallen aber heraus.
+- **Preiserhöhung erkannt:** Die neueste Preisstufe ist teurer als die davor
+  (angezeigt mit altem und neuem Preis).
+- **Möglicherweise gekündigt:** Die nächste erwartete Zahlung (letzte Zahlung + 1, 3 oder
+  12 Monate) ist überfällig – monatlich mehr als 10 Tage, vierteljährlich 20, jährlich 30.
+  Stichtag ist die **neueste Buchung im Kontoauszug**, nicht das heutige Datum, damit auch
+  ein älterer Auszug richtig ausgewertet wird. Solche Zahlungen zählen nicht in die Summen.
+- **Fixkosten oder Abo** entscheidet die Kategorie: Wohnen, Versicherungen,
+  Telefon & Internet und Mobilität sind Fixkosten, alles andere sind Abos.
+  Dafür gibt es die neue Kategorie **„Telefon & Internet“** (vorher in „Abos & Verträge“),
+  denn ein Handyvertrag ist eher Fixkosten als ein Netflix-Abo.
+- **„Fest verplant“** = (Fixkosten + Abos pro Monat) ÷ durchschnittliche Einnahmen pro Monat
+  über alle Monate im Auszug.
+- Der Reiter nutzt immer **alle Monate**, unabhängig vom Zeitraumfilter – in einem einzelnen
+  Monat kann man keinen Rhythmus erkennen.
+- **Warum:** Eine feste Anbieterliste veraltet schnell und kennt keine kleinen Anbieter.
+  Die Regeln sind einfach genug, um sie nachzuvollziehen, und streng genug, dass normale
+  Einkäufe (Supermarkt, Lieferdienst) nicht als Abo erscheinen.
+- In den Demo-Daten gibt es dafür eine Netflix-Preiserhöhung ab September (13,99 € → 17,99 €),
+  ein im Juli gekündigtes Disney+-Abo und einen festen Stromabschlag (wie bei echten Verträgen).

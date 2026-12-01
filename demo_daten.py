@@ -117,7 +117,7 @@ def monatliche_buchungen(jahr: int, monat: int) -> list[tuple]:
             naechster_werktag_im_monat(jahr, monat, 12),
             "Stadtwerke Muenchen GmbH",
             "Abschlag Strom Kunden-Nr. 448291",
-            -round(random.uniform(64, 86), 2),
+            -76.00,  # fester monatlicher Abschlag, wie bei echten Stromverträgen
         )
     )
     buchungen.append(
@@ -141,9 +141,20 @@ def monatliche_buchungen(jahr: int, monat: int) -> list[tuple]:
             naechster_werktag_im_monat(jahr, monat, 4),
             "PAYPAL *NETFLIX",
             "Ihr Einkauf bei NETFLIX",
-            -13.99,
+            # Preiserhöhung ab September (für die Warnung im Abo-Detektor).
+            -13.99 if (jahr, monat) < (2026, 9) else -17.99,
         )
     )
+    # Disney+ wurde im Juli zum letzten Mal bezahlt, also gekündigt.
+    if (jahr, monat) <= (2026, 7):
+        buchungen.append(
+            (
+                naechster_werktag_im_monat(jahr, monat, 22),
+                "PAYPAL *DISNEYPLUS",
+                "Ihr Einkauf bei DISNEY PLUS",
+                -9.99,
+            )
+        )
     buchungen.append(
         (
             naechster_werktag_im_monat(jahr, monat, 9),

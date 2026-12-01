@@ -3,6 +3,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import abos
 import diagramme
 import kennzahlen
 from datenimport import lade_csv
@@ -155,6 +156,89 @@ def _zeige_uebersicht(
                 for spalte in ("Einnahmen", "Ausgaben", "Saldo")
             } | {"Sparquote": st.column_config.NumberColumn(format="%.1f %%")},
         )
+
+
+def _datum(wert) -> str:
+    return pd.Timestamp(wert).strftime("%d.%m.%Y")
+
+
+def _zeige_abo_tabelle(titel: str, tabelle: pd.DataFrame) -> None:
+    """Tabelle für Fixkosten oder Abos."""
+    st.subheader(titel)
+    if tabelle.empty:
+        st.info(f"Keine {titel} erkannt.")
+        return
+    anzeige = pd.DataFrame({
+        "Name": tabelle["name"],
+        "Kategorie": tabelle["kategorie"],
+        "Rhythmus": tabelle["rhythmus"],
+        "Aktueller Betrag": tabelle["betrag"],
+        "Pro Monat": tabelle["pro_monat"],
+        "Kosten pro Jahr": tabelle["pro_jahr"],
+        "Letzte Zahlung": tabelle["letzte_zahlung"],
+        "Nächste erwartete Zahlung": tabelle["naechste_zahlung"],
+        "Status": tabelle["gekuendigt"].map(
+            {True: "möglicherweise gekündigt", False: "aktiv"}
+        ),
+    })
+    euro = st.column_config.NumberColumn(format="euro")
+    datum = st.column_config.DateColumn(format="DD.MM.YYYY")
+    st.dataframe(
+        anzeige,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Aktueller Betrag": euro, "Pro Monat": euro, "Kosten pro Jahr": euro,
+            "Letzte Zahlung": datum, "Nächste erwartete Zahlung": datum,
+        },
+    )
+
+
+def _zeige_abos(buchungen: pd.DataFrame) -> None:
+    """Reiter "Abos & Fixkosten": Kacheln, Warnungen und zwei Tabellen."""
+    st.caption(
+        "Wiederkehrende Zahlungen werden automatisch erkannt: gleicher Empfänger, mindestens "
+        "3 Zahlungen, regelmäßiger Abstand (monatlich, vierteljährlich oder jährlich) und "
+        "ungefähr gleicher Betrag (±10 %). Dieser Reiter nutzt immer alle Monate, "
+        "unabhängig vom Zeitraumfilter."
+    )
+    gefunden = abos.erkenne_abos(buchungen)
+    if gefunden.empty:
+        st.info("Keine wiederkehrenden Zahlungen gefunden.")
+        return
+
+    k = abos.abo_kennzahlen(gefunden, buchungen)
+    spalten = st.columns(4)
+    spalten[0].metric("Fixkosten pro Monat", _euro(k.fixkosten_pro_monat),
+                      help="Miete, Strom, Versicherungen, Handy, Nahverkehr – umgerechnet auf einen Monat.")
+    spalten[1].metric("Abos pro Monat", _euro(k.abos_pro_monat),
+                      help="Streaming, Fitnessstudio, Software usw. – umgerechnet auf einen Monat.")
+    spalten[2].metric("Abo-Kosten pro Jahr", _euro(k.abos_pro_jahr))
+    spalten[3].metric(
+        "Fest verplant",
+        "–" if k.anteil_verplant is None else _prozent(k.anteil_verplant),
+        help=f"Fixkosten und Abos pro Monat geteilt durch die durchschnittlichen Einnahmen "
+             f"pro Monat ({_euro(k.einnahmen_pro_monat)}). Möglicherweise gekündigte "
+             "Zahlungen zählen nicht mit.",
+    )
+
+    for _, abo in gefunden[gefunden["alter_betrag"].notna()].iterrows():
+        plus = abo["betrag"] / abo["alter_betrag"] - 1
+        st.warning(
+            f"**Preiserhöhung erkannt:** {abo['name']} kostet seit {_datum(abo['erhoeht_seit'])} "
+            f"{_euro(abo['betrag'])} statt {_euro(abo['alter_betrag'])} (+{_prozent(plus)}).",
+            icon="📈",
+        )
+    for _, abo in gefunden[gefunden["gekuendigt"]].iterrows():
+        st.warning(
+            f"**Möglicherweise gekündigt:** {abo['name']} – die Zahlung um den "
+            f"{_datum(abo['naechste_zahlung'])} ist ausgeblieben "
+            f"(letzte Zahlung am {_datum(abo['letzte_zahlung'])}, {_euro(abo['betrag'])}).",
+            icon="❓",
+        )
+
+    _zeige_abo_tabelle(abos.FIXKOSTEN, gefunden[gefunden["art"] == abos.FIXKOSTEN])
+    _zeige_abo_tabelle(abos.ABOS, gefunden[gefunden["art"] == abos.ABOS])
 
 
 def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
@@ -337,13 +421,17 @@ else:
         for meldung in st.session_state.pop("meldungen", []):
             st.toast(meldung)
 
-        # Der Zeitraumfilter steht über den Reitern und gilt für beide.
+        # Der Zeitraumfilter steht über den Reitern und gilt für Übersicht und Buchungen.
         monat = _waehle_zeitraum(buchungen)
         im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
 
-        reiter_uebersicht, reiter_buchungen = st.tabs(["Übersicht", "Buchungen"])
+        reiter_uebersicht, reiter_abos, reiter_buchungen = st.tabs(
+            ["Übersicht", "Abos & Fixkosten", "Buchungen"]
+        )
         with reiter_uebersicht:
             _zeige_uebersicht(buchungen, monat)
+        with reiter_abos:
+            _zeige_abos(buchungen)
         with reiter_buchungen:
             _zeige_buchungs_kopf(im_zeitraum)
             _zeige_buchungen(
