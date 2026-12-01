@@ -136,3 +136,42 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
   Einkäufe (Supermarkt, Lieferdienst) nicht als Abo erscheinen.
 - In den Demo-Daten gibt es dafür eine Netflix-Preiserhöhung ab September (13,99 € → 17,99 €),
   ein im Juli gekündigtes Disney+-Abo und einen festen Stromabschlag (wie bei echten Verträgen).
+
+## 14. Budgets mit Ampel
+- `budgets.py` enthält nur Rechnen und Speichern, der Reiter „Budgets“ in `app.py` nur die Anzeige.
+- **Speicherort:** Eigene Budgets liegen in `private_daten/budgets.json` (nie im Git).
+  Die Demo-Daten nutzen feste Beispielwerte aus `demo_daten/budgets_demo.json`. Änderungen im
+  Demo-Modus gelten nur bis zum Neuladen – die Demo-Datei bleibt unverändert, damit jeder
+  dieselbe Vorführung sieht. Ein Budget von 0 oder ein leeres Feld heißt: kein Budget.
+- **Budget gibt es für jede Ausgaben-Kategorie** (plus „Sonstiges“). Einnahmen haben kein Budget.
+  Ausgaben in Kategorien ohne Budget werden unter den Balken extra aufgelistet, damit nichts
+  verschwindet.
+- **Ampel:** grün unter 80 %, gelb 80 % bis einschließlich 100 %, rot über 100 %.
+  Neben der Farbe steht immer ein Symbol (🟢🟡🔴) und die Prozentzahl, damit man es auch ohne
+  Farbsehen erkennt. Die vollste Kategorie steht oben.
+- **Welcher Monat:** der im Zeitraumfilter gewählte. Bei „Alle Monate“ der letzte
+  *vollständige* Monat – ein halber Monat würde fast immer grün aussehen.
+  Ob ein Monat vorbei ist, entscheidet das **heutige Datum** (anders als beim Abo-Detektor),
+  weil eine Hochrechnung nur für den echten laufenden Monat Sinn ergibt.
+- **„Budgets vorschlagen“:** Durchschnitt der letzten 3 vollständigen Monate. Ein Monat ohne
+  Ausgaben in einer Kategorie zählt als 0 € mit, sonst sähe ein einmaliger Urlaub wie eine
+  monatliche Ausgabe aus. Danach wird leicht **aufgerundet** (unter 100 € auf 5 €, unter
+  1.000 € auf 10 €, sonst auf 50 €), damit das Budget etwas Luft hat. Der Vorschlag landet
+  erst in der Tabelle und wird erst mit „Speichern“ übernommen – so überschreibt ein Klick
+  nicht aus Versehen eigene Budgets.
+- **Hochrechnung** (nur im laufenden Monat): Eine einfache Formel „bisher ÷ Tage × 30“
+  hätte die Miete vom 1. so behandelt, als käme sie jeden Tag neu dazu (am 15. wären das
+  über 2.500 € „Wohnen“). Deshalb wird getrennt:
+  wiederkehrende Zahlungen (erkannt von `abos.py`) zählen einmal – schon gebuchte und solche,
+  die diesen Monat noch erwartet werden; nur die übrigen Ausgaben werden nach Tempo
+  hochgerechnet. Am Monatsanfang ist die Hochrechnung naturgemäß noch ungenau.
+  Mit den Demo-Daten liegt sie am 25.11. für „Essen & Lieferdienste“ bei 136 € (tatsächlich 140 €).
+- **Zusammenfassung oben:** Gesamtbudget, bisher ausgegeben (nur Kategorien mit Budget, damit
+  es mit dem Gesamtbudget vergleichbar ist), Anzahl Kategorien im roten Bereich und – je nach
+  Monat – die Hochrechnung oder der übrige Betrag.
+- Die Demo-Budgets sind so gewählt, dass im November 2026 alle drei Ampelfarben vorkommen.
+
+## 15. Gekündigte Abos zählen nicht in die Summen (geprüft)
+- „Abos pro Monat“ und „Abo-Kosten pro Jahr“ zählen nur aktive Abos. Das war schon so
+  umgesetzt und ist mit den Demo-Daten geprüft (das gekündigte Disney+-Abo fehlt in beiden
+  Summen). Die Hilfetexte der Kacheln sagen das jetzt auch.

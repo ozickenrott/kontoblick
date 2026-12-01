@@ -1,9 +1,11 @@
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 import abos
+import budgets
 import diagramme
 import kennzahlen
 from datenimport import lade_csv
@@ -210,10 +212,14 @@ def _zeige_abos(buchungen: pd.DataFrame) -> None:
     k = abos.abo_kennzahlen(gefunden, buchungen)
     spalten = st.columns(4)
     spalten[0].metric("Fixkosten pro Monat", _euro(k.fixkosten_pro_monat),
-                      help="Miete, Strom, Versicherungen, Handy, Nahverkehr – umgerechnet auf einen Monat.")
+                      help="Miete, Strom, Versicherungen, Handy, Nahverkehr – umgerechnet auf einen Monat. "
+                           "Möglicherweise gekündigte Zahlungen zählen nicht mit.")
     spalten[1].metric("Abos pro Monat", _euro(k.abos_pro_monat),
-                      help="Streaming, Fitnessstudio, Software usw. – umgerechnet auf einen Monat.")
-    spalten[2].metric("Abo-Kosten pro Jahr", _euro(k.abos_pro_jahr))
+                      help="Streaming, Fitnessstudio, Software usw. – umgerechnet auf einen Monat. "
+                           "Möglicherweise gekündigte Abos zählen nicht mit.")
+    spalten[2].metric("Abo-Kosten pro Jahr", _euro(k.abos_pro_jahr),
+                      help="Aktive Abos zum aktuellen Preis, hochgerechnet auf 12 Monate. "
+                           "Möglicherweise gekündigte Abos zählen nicht mit.")
     spalten[3].metric(
         "Fest verplant",
         "–" if k.anteil_verplant is None else _prozent(k.anteil_verplant),
@@ -239,6 +245,176 @@ def _zeige_abos(buchungen: pd.DataFrame) -> None:
 
     _zeige_abo_tabelle(abos.FIXKOSTEN, gefunden[gefunden["art"] == abos.FIXKOSTEN])
     _zeige_abo_tabelle(abos.ABOS, gefunden[gefunden["art"] == abos.ABOS])
+
+
+# ---------------------------------------------------------------------------
+# Reiter "Budgets"
+# ---------------------------------------------------------------------------
+
+# Ampelfarben mit Symbol, damit die Bedeutung nicht nur an der Farbe hängt.
+AMPEL = {
+    budgets.GRUEN: ("#2e9e5b", "🟢"),
+    budgets.GELB: ("#e0a100", "🟡"),
+    budgets.ROT: ("#d64545", "🔴"),
+}
+
+
+def _aktuelle_budgets(modus: str) -> dict[str, float]:
+    """Budgets für Demo oder eigene Daten – einmal geladen, dann aus dem Sitzungsspeicher."""
+    schluessel = f"budgets_{modus}"
+    if schluessel not in st.session_state:
+        pfad = budgets.DEMO_PFAD if modus == "demo" else budgets.PRIVAT_PFAD
+        st.session_state[schluessel] = budgets.lade_budgets(pfad)
+    return st.session_state[schluessel]
+
+
+def _budget_zeile(zeile) -> None:
+    """Kategorie, farbiger Fortschrittsbalken und Beträge in einer Zeile."""
+    farbe, symbol = AMPEL[zeile["ampel"]]
+    breite = min(zeile["anteil"], 1.0) * 100
+    balken = (
+        '<div style="background:rgba(128,128,128,0.2);border-radius:6px;height:14px;'
+        'overflow:hidden">'
+        f'<div style="width:{breite:.1f}%;background:{farbe};height:100%;border-radius:6px">'
+        "</div></div>"
+    )
+    links, mitte, rechts = st.columns([2, 5, 3], vertical_alignment="center")
+    links.markdown(f"{symbol} **{zeile['kategorie']}**")
+    mitte.markdown(balken, unsafe_allow_html=True)
+    rechts.markdown(
+        f"{_euro(zeile['ausgegeben'])} / {_euro(zeile['budget'])} · **{_prozent(zeile['anteil'])}**"
+    )
+    if pd.notna(zeile["hochrechnung"]):
+        text = f"Bei diesem Tempo landest du am Monatsende bei {_euro(zeile['hochrechnung'])}"
+        if zeile["hochrechnung"] > zeile["budget"]:
+            text += f" – {_euro(zeile['hochrechnung'] - zeile['budget'])} über dem Budget."
+        mitte.caption(text)
+
+
+def _zeige_budgets(
+    buchungen: pd.DataFrame, monat: pd.Period | None, kategorien: list[str], modus: str
+) -> None:
+    """Reiter "Budgets": Zusammenfassung, Ampel-Balken und Budgets bearbeiten."""
+    heute = date.today()
+    aktuelle = _aktuelle_budgets(modus)
+    anzeige_monat = budgets.budget_monat(buchungen, monat, heute)
+    if anzeige_monat is None:
+        st.info("Keine Buchungen vorhanden.")
+        return
+
+    laeuft = not budgets.ist_vorbei(anzeige_monat, heute)
+    st.subheader(
+        f"Budgets für {kennzahlen.monat_text(anzeige_monat)}" + (" (läuft noch)" if laeuft else "")
+    )
+    hinweis = "Bei „Alle Monate“ siehst du den letzten vollständigen Monat. " if monat is None else ""
+    st.caption(f"{hinweis}Ampel: 🟢 unter 80 % · 🟡 80–100 % · 🔴 über 100 % des Budgets")
+
+    stand = budgets.budget_stand(buchungen, aktuelle, anzeige_monat, heute)
+    if stand.empty:
+        st.info("Noch keine Budgets festgelegt. Lege sie unten fest oder lass sie dir vorschlagen.")
+    else:
+        z = budgets.zusammenfassung(stand)
+        spalten = st.columns(4)
+        spalten[0].metric("Gesamtbudget", _euro(z.gesamtbudget),
+                          help="Summe aller Monatsbudgets.")
+        spalten[1].metric(
+            "Bisher ausgegeben", _euro(z.ausgegeben),
+            help=f"Ausgaben in Kategorien mit Budget – {_prozent(z.ausgegeben / z.gesamtbudget)} "
+                 "des Gesamtbudgets.",
+        )
+        spalten[2].metric("Kategorien im roten Bereich",
+                          f"{z.rote_kategorien} von {z.kategorien_mit_budget}")
+        if z.hochrechnung is not None:
+            spalten[3].metric(
+                "Hochrechnung Monatsende", _euro(z.hochrechnung),
+                help="Bisheriges Tempo auf den ganzen Monat hochgerechnet.",
+            )
+        else:
+            spalten[3].metric("Übrig", _euro(z.gesamtbudget - z.ausgegeben),
+                              help="Gesamtbudget minus Ausgaben. Negativ heißt: überzogen.")
+
+        for _, zeile in stand.iterrows():
+            _budget_zeile(zeile)
+
+        ohne = budgets.ausgaben_ohne_budget(buchungen, aktuelle, anzeige_monat)
+        if not ohne.empty:
+            liste = ", ".join(f"{k} ({_euro(b)})" for k, b in zip(ohne["kategorie"], ohne["betrag"]))
+            st.caption(f"Ausgaben ohne Budget: {liste}")
+
+    _budgets_bearbeiten(buchungen, kategorien, aktuelle, modus, offen=stand.empty)
+
+
+def _budgets_bearbeiten(
+    buchungen: pd.DataFrame, kategorien: list[str], aktuelle: dict[str, float],
+    modus: str, offen: bool,
+) -> None:
+    """Tabelle zum Festlegen der Budgets, mit Vorschlag-Knopf."""
+    version = st.session_state.get("budget_version", 0)
+    entwurf_schluessel = f"budget_entwurf_{modus}"
+
+    with st.expander("Budgets festlegen", expanded=offen or entwurf_schluessel in st.session_state):
+        if modus == "demo":
+            st.caption("Demo-Modus: Änderungen gelten nur bis zum Neuladen der Seite. "
+                       "Die Demo-Budgets bleiben unverändert.")
+        else:
+            st.caption("Deine Budgets werden in `private_daten/budgets.json` gespeichert.")
+
+        if st.button("Budgets vorschlagen",
+                     help="Durchschnitt der letzten 3 vollständigen Monate, leicht aufgerundet."):
+            st.session_state[entwurf_schluessel] = budgets.schlage_budgets_vor(
+                buchungen, kategorien, date.today()
+            )
+            st.session_state["budget_version"] = version + 1
+            st.rerun()
+
+        entwurf = st.session_state.get(entwurf_schluessel)
+        basis = entwurf if entwurf is not None else aktuelle
+        if entwurf is not None:
+            st.info("Vorschlag eingetragen. Prüfe die Werte und klicke auf „Speichern“.")
+
+        # Eigene Kategorien aus alten Budgets nicht verlieren.
+        alle = kategorien + sorted(set(basis) - set(kategorien))
+        tabelle = pd.DataFrame({
+            "Kategorie": alle,
+            "Monatsbudget": [basis.get(k) for k in alle],
+        })
+        bearbeitet = st.data_editor(
+            tabelle,
+            key=f"budget_editor_{modus}_{version}",
+            hide_index=True,
+            disabled=["Kategorie"],
+            column_config={
+                "Monatsbudget": st.column_config.NumberColumn(
+                    format="euro", min_value=0, step=5,
+                    help="Leer lassen oder 0 = kein Budget für diese Kategorie.",
+                )
+            },
+        )
+
+        spalte_speichern, spalte_verwerfen = st.columns(2)
+        speichern = spalte_speichern.button("Speichern", type="primary", width="stretch",
+                                            key="budget_speichern")
+        verwerfen = spalte_verwerfen.button("Verwerfen", width="stretch", key="budget_verwerfen")
+
+    if verwerfen:
+        st.session_state.pop(entwurf_schluessel, None)
+        st.session_state["budget_version"] = version + 1
+        st.rerun()
+    if speichern:
+        neu = {
+            kategorie: float(wert)
+            for kategorie, wert in zip(bearbeitet["Kategorie"], bearbeitet["Monatsbudget"])
+            if pd.notna(wert) and wert > 0
+        }
+        st.session_state[f"budgets_{modus}"] = neu
+        if modus != "demo":
+            budgets.speichere_budgets(neu, budgets.PRIVAT_PFAD)
+        st.session_state.pop(entwurf_schluessel, None)
+        st.session_state["budget_version"] = version + 1
+        st.session_state["meldungen"] = [
+            "Budgets gespeichert" if modus != "demo" else "Budgets übernommen (nur für diese Sitzung)"
+        ]
+        st.rerun()
 
 
 def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
@@ -425,13 +601,15 @@ else:
         monat = _waehle_zeitraum(buchungen)
         im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
 
-        reiter_uebersicht, reiter_abos, reiter_buchungen = st.tabs(
-            ["Übersicht", "Abos & Fixkosten", "Buchungen"]
+        reiter_uebersicht, reiter_abos, reiter_budgets, reiter_buchungen = st.tabs(
+            ["Übersicht", "Abos & Fixkosten", "Budgets", "Buchungen"]
         )
         with reiter_uebersicht:
             _zeige_uebersicht(buchungen, monat)
         with reiter_abos:
             _zeige_abos(buchungen)
+        with reiter_budgets:
+            _zeige_budgets(buchungen, monat, budgets.ausgaben_kategorien(standard_regeln), modus)
         with reiter_buchungen:
             _zeige_buchungs_kopf(im_zeitraum)
             _zeige_buchungen(

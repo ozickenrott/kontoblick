@@ -60,7 +60,7 @@ RHYTHMEN = [
 SPALTEN = [
     "name", "empfaenger", "kategorie", "art", "rhythmus", "betrag", "pro_monat",
     "pro_jahr", "zahlungen", "letzte_zahlung", "naechste_zahlung", "gekuendigt",
-    "alter_betrag", "erhoeht_seit",
+    "alter_betrag", "erhoeht_seit", "buchungs_index",
 ]
 
 
@@ -143,6 +143,7 @@ def _pruefe_serie(gruppe: pd.DataFrame, name: str, stichtag: pd.Timestamp) -> di
         "gekuendigt": gekuendigt,
         "alter_betrag": alter_betrag,
         "erhoeht_seit": erhoeht_seit,
+        "buchungs_index": list(gruppe.index),  # welche Buchungen dazugehören
     }
 
 
@@ -155,7 +156,8 @@ def erkenne_abos(buchungen: pd.DataFrame) -> pd.DataFrame:
 
     Beträge sind positiv. Spalten siehe SPALTEN; "gekuendigt" ist True, wenn die
     erwartete Zahlung ausgeblieben ist, "alter_betrag"/"erhoeht_seit" sind nur bei
-    einer Preiserhöhung gefüllt.
+    einer Preiserhöhung gefüllt. "buchungs_index" listet die Zeilen der
+    Buchungstabelle, die zu dieser Zahlung gehören.
     """
     if buchungen.empty:
         return pd.DataFrame(columns=SPALTEN)
