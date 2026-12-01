@@ -340,3 +340,18 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
 - Sichtbar bleiben: der Hinweis „Demo-Daten (erfunden)“ (einmal oben), der Datenschutz-Hinweis
   und echte Meldungen wie Preiserhöhungen, Fehler oder leere Zustände („Keine Ausgaben …“).
 - Im PDF bleibt die Fußzeile „Erstellt am …“ – in einem Dokument zum Weitergeben ist sie sinnvoll.
+
+## 25. Veröffentlichung: GitHub (öffentlich) und Streamlit Community Cloud
+
+- **Entschieden:** Der Code liegt öffentlich auf GitHub (Repository „kontoblick“, MIT-Lizenz),
+  die Live-Demo läuft auf Streamlit Community Cloud.
+- **Vorher geprüft:** Die komplette Git-Historie enthält keine Dateien aus `private_daten/`,
+  keine `.env`- oder `secrets.toml`-Dateien, keine API-Schlüssel und keine IBANs.
+- **Ohne private Daten lauffähig:** Die App startet in einer frischen Kopie des Repositorys
+  ohne `private_daten/` und ohne Schlüssel direkt mit Startseite und Demo-Knopf.
+- **Feste Versionen:** `requirements.txt` nennt exakte Paketversionen, damit die Cloud genau das
+  installiert, womit lokal getestet wurde. `.python-version` hält Python 3.14 fest; in Streamlit
+  Cloud wird die Python-Version zusätzlich beim Deployen unter „Advanced settings“ gewählt.
+- **Ehrlicher Datenschutz-Hinweis:** In der Live-Demo wird ein hochgeladener Kontoauszug auf den
+  Servern von Streamlit verarbeitet (nur im Arbeitsspeicher, ohne Speicherung). Das steht so in
+  der README – wer echte Daten auswerten will, startet die App lokal.
