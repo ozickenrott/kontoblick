@@ -21,9 +21,11 @@ def _zeige_ueberblick(buchungen: pd.DataFrame) -> None:
     von = buchungen["datum"].min().strftime("%d.%m.%Y")
     bis = buchungen["datum"].max().strftime("%d.%m.%Y")
 
-    spalte_anzahl, spalte_zeit = st.columns(2)
+    # Zeitraum in zwei Kacheln, damit das Datum nicht abgeschnitten wird.
+    spalte_anzahl, spalte_von, spalte_bis = st.columns(3)
     spalte_anzahl.metric("Buchungen", len(buchungen))
-    spalte_zeit.metric("Zeitraum", f"{von} – {bis}")
+    spalte_von.metric("Zeitraum von", von)
+    spalte_bis.metric("Zeitraum bis", bis)
     spalte_ein, spalte_aus = st.columns(2)
     spalte_ein.metric("Summe Einnahmen", _euro(einnahmen))
     spalte_aus.metric("Summe Ausgaben", _euro(abs(ausgaben)))
