@@ -3,6 +3,8 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import diagramme
+import kennzahlen
 from datenimport import lade_csv
 from kategorisierung import (
     SONSTIGES,
@@ -32,21 +34,139 @@ def _prozent(anteil: float) -> str:
     return f"{anteil * 100:.1f} %".replace(".", ",")
 
 
-def _zeige_ueberblick(buchungen: pd.DataFrame) -> None:
-    einnahmen = float(buchungen.loc[buchungen["betrag"] > 0, "betrag"].sum())
-    ausgaben = float(buchungen.loc[buchungen["betrag"] < 0, "betrag"].sum())
+def _euro_differenz(wert: float) -> str:
+    """Mit Vorzeichen, z. B. +120,00 € oder -35,50 €."""
+    return ("+" if wert >= 0 else "-") + _euro(abs(wert))
+
+
+def _waehle_zeitraum(buchungen: pd.DataFrame) -> pd.Period | None:
+    """Auswahlfeld oben: ein Monat oder alle Monate (None)."""
+    optionen = [None] + kennzahlen.monate(buchungen)
+    spalte, _ = st.columns([1, 3])  # schmales Feld statt über die ganze Breite
+    return spalte.selectbox(
+        "Zeitraum",
+        optionen,
+        format_func=lambda m: "Alle Monate" if m is None else kennzahlen.monat_text(m),
+        key="zeitraum",
+    )
+
+
+def _kpi_kachel(
+    spalte, titel: str, wert: str, differenz: float | None, differenz_text: str | None,
+    weniger_ist_besser: bool = False, hilfe: str | None = None,
+) -> None:
+    """Eine KPI-Kachel. Grün = besser als im Vormonat, rot = schlechter, grau = gleich."""
+    if differenz is None:
+        spalte.metric(titel, wert, help=hilfe)
+        return
+    if round(differenz, 2) == 0:
+        farbe, pfeil = "off", "off"
+    else:
+        # "inverse" färbt einen Rückgang grün – richtig für Ausgaben.
+        farbe, pfeil = ("inverse" if weniger_ist_besser else "normal"), "auto"
+    spalte.metric(
+        titel, wert, differenz_text, delta_color=farbe, delta_arrow=pfeil,
+        delta_description="zum Vormonat", help=hilfe,
+    )
+
+
+def _zeige_kpis(buchungen: pd.DataFrame, monat: pd.Period | None) -> None:
+    """Einnahmen, Ausgaben, Saldo, Sparquote – mit Veränderung zum Vormonat."""
+    jetzt, vorher = kennzahlen.kennzahlen_mit_vormonat(buchungen, monat)
+
+    def euro_kachel(spalte, titel: str, feld: str, weniger_ist_besser: bool = False) -> None:
+        differenz = None if vorher is None else getattr(jetzt, feld) - getattr(vorher, feld)
+        text = None if differenz is None else _euro_differenz(differenz)
+        _kpi_kachel(spalte, titel, _euro(getattr(jetzt, feld)), differenz, text, weniger_ist_besser)
+
+    spalten = st.columns(4)
+    euro_kachel(spalten[0], "Einnahmen", "einnahmen")
+    euro_kachel(spalten[1], "Ausgaben", "ausgaben", weniger_ist_besser=True)
+    euro_kachel(spalten[2], "Saldo", "saldo")
+
+    punkte = None
+    if vorher is not None and jetzt.sparquote is not None and vorher.sparquote is not None:
+        punkte = (jetzt.sparquote - vorher.sparquote) * 100
+    _kpi_kachel(
+        spalten[3], "Sparquote",
+        "–" if jetzt.sparquote is None else _prozent(jetzt.sparquote),
+        punkte,
+        None if punkte is None else f"{punkte:+.1f} Pp.".replace(".", ",", 1),
+        hilfe="Saldo geteilt durch Einnahmen. Die Veränderung steht in Prozentpunkten (Pp.).",
+    )
+
+    if monat is None:
+        st.caption("Für „Alle Monate“ gibt es keinen Vergleich zum Vormonat.")
+    elif vorher is None:
+        st.caption("Für den ersten Monat gibt es keinen Vormonat zum Vergleichen.")
+
+
+def _zeige_uebersicht(
+    alle_buchungen: pd.DataFrame, monat: pd.Period | None
+) -> None:
+    """Reiter "Übersicht": KPI-Leiste und Diagramme."""
+    design = st.context.theme.type or "light"
+    im_zeitraum = kennzahlen.filtere_monat(alle_buchungen, monat)
+
+    _zeige_kpis(alle_buchungen, monat)
+
+    links, rechts = st.columns(2)
+    nach_kategorie = kennzahlen.ausgaben_nach_kategorie(im_zeitraum)
+    top = kennzahlen.top_empfaenger(im_zeitraum, 10)
+    with links:
+        if nach_kategorie.empty:
+            st.info("Keine Ausgaben in diesem Zeitraum.")
+        else:
+            st.plotly_chart(diagramme.ausgaben_nach_kategorie(nach_kategorie, design))
+            with st.expander("Als Tabelle"):
+                st.dataframe(
+                    nach_kategorie.rename(columns={"kategorie": "Kategorie", "betrag": "Ausgaben"}),
+                    hide_index=True,
+                    column_config={"Ausgaben": st.column_config.NumberColumn(format="euro")},
+                )
+    with rechts:
+        if not top.empty:
+            st.plotly_chart(diagramme.top_empfaenger(top, design))
+            with st.expander("Als Tabelle"):
+                st.dataframe(
+                    top.rename(columns={
+                        "empfaenger": "Empfänger", "betrag": "Ausgaben", "buchungen": "Buchungen"
+                    }),
+                    hide_index=True,
+                    column_config={"Ausgaben": st.column_config.NumberColumn(format="euro")},
+                )
+
+    # Der Monatsverlauf zeigt immer alle Monate; der gewählte ist hinterlegt.
+    uebersicht = kennzahlen.monatsuebersicht(alle_buchungen)
+    st.plotly_chart(diagramme.einnahmen_ausgaben_pro_monat(uebersicht, monat, design))
+    with st.expander("Als Tabelle"):
+        tabelle = uebersicht.assign(
+            monat=uebersicht["monat"].map(kennzahlen.monat_text),
+            sparquote=uebersicht["sparquote"] * 100,
+        )
+        st.dataframe(
+            tabelle.rename(columns={
+                "monat": "Monat", "einnahmen": "Einnahmen", "ausgaben": "Ausgaben",
+                "saldo": "Saldo", "sparquote": "Sparquote",
+            }),
+            hide_index=True,
+            column_config={
+                spalte: st.column_config.NumberColumn(format="euro")
+                for spalte in ("Einnahmen", "Ausgaben", "Saldo")
+            } | {"Sparquote": st.column_config.NumberColumn(format="%.1f %%")},
+        )
+
+
+def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
+    """Kleine Kacheln über der Buchungstabelle."""
     von = buchungen["datum"].min().strftime("%d.%m.%Y")
     bis = buchungen["datum"].max().strftime("%d.%m.%Y")
-
     # Zeitraum in zwei Kacheln, damit das Datum nicht abgeschnitten wird.
-    spalte_anzahl, spalte_von, spalte_bis = st.columns(3)
-    spalte_anzahl.metric("Buchungen", len(buchungen))
-    spalte_von.metric("Zeitraum von", von)
-    spalte_bis.metric("Zeitraum bis", bis)
-    spalte_ein, spalte_aus, spalte_quote = st.columns(3)
-    spalte_ein.metric("Summe Einnahmen", _euro(einnahmen))
-    spalte_aus.metric("Summe Ausgaben", _euro(abs(ausgaben)))
-    spalte_quote.metric(
+    spalten = st.columns(4)
+    spalten[0].metric("Buchungen", len(buchungen))
+    spalten[1].metric("Zeitraum von", von)
+    spalten[2].metric("Zeitraum bis", bis)
+    spalten[3].metric(
         "Kategorisierungsquote",
         _prozent(kategorisierungsquote(buchungen)),
         help=f"Anteil der Buchungen, die nicht in „{SONSTIGES}“ gelandet sind.",
@@ -54,7 +174,7 @@ def _zeige_ueberblick(buchungen: pd.DataFrame) -> None:
 
 
 def _zeige_buchungen(
-    buchungen: pd.DataFrame, kategorien: list[str], standard_regeln: dict
+    buchungen: pd.DataFrame, kategorien: list[str], standard_regeln: dict, zeitraum: str
 ) -> None:
     """Tabelle, in der man die Kategorie per Dropdown ändern kann."""
     anzeige = _tabelle_fuer_anzeige(buchungen)
@@ -66,7 +186,9 @@ def _zeige_buchungen(
     version = st.session_state.get("tabellen_version", 0)
     bearbeitet = st.data_editor(
         anzeige,
-        key=f"buchungen_{version}",
+        # Der Zeitraum steht mit im Namen, damit eine offene Änderung beim
+        # Wechsel des Monats nicht in einer anderen Zeile landet.
+        key=f"buchungen_{version}_{zeitraum}",
         hide_index=True,
         width="stretch",
         disabled=[spalte for spalte in anzeige.columns if spalte != "Kategorie"],
@@ -172,6 +294,8 @@ def _tabelle_fuer_anzeige(buchungen: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+# Volle Fensterbreite, damit KPIs und Diagramme nebeneinander Platz haben.
+st.set_page_config(page_title="Finanz-Dashboard", layout="wide")
 st.title("Finanz-Dashboard")
 st.write("Lade einen Kontoauszug hoch oder schau dir zuerst die Beispieldaten an.")
 
@@ -212,6 +336,16 @@ else:
         st.caption(quelle_text)
         for meldung in st.session_state.pop("meldungen", []):
             st.toast(meldung)
-        _zeige_ueberblick(buchungen)
-        st.subheader("Buchungen")
-        _zeige_buchungen(buchungen, alle_kategorien(standard_regeln), standard_regeln)
+
+        # Der Zeitraumfilter steht über den Reitern und gilt für beide.
+        monat = _waehle_zeitraum(buchungen)
+        im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
+
+        reiter_uebersicht, reiter_buchungen = st.tabs(["Übersicht", "Buchungen"])
+        with reiter_uebersicht:
+            _zeige_uebersicht(buchungen, monat)
+        with reiter_buchungen:
+            _zeige_buchungs_kopf(im_zeitraum)
+            _zeige_buchungen(
+                im_zeitraum, alle_kategorien(standard_regeln), standard_regeln, str(monat)
+            )

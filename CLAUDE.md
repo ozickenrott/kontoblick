@@ -9,6 +9,7 @@ und vorzeigbar sein.
 - Python (virtuelle Umgebung in `.venv`)
 - Streamlit (Oberfläche, Start mit `.venv/bin/streamlit run app.py`)
 - pandas (Daten einlesen und auswerten)
+- plotly (Diagramme)
 
 ## Aufbau
 - `app.py` – die Streamlit-Oberfläche
@@ -17,6 +18,8 @@ und vorzeigbar sein.
 - `demo_daten.py` – erzeugt `demo_daten/kontoauszug_demo.csv` (fester Seed, erfundene Daten)
 - `kategorisierung.py` + `kategorien_regeln.json` – ordnet Buchungen Kategorien zu
   (Regeln getrennt nach Einnahmen und Ausgaben)
+- `kennzahlen.py` – berechnet KPIs und Tabellen für die Diagramme (keine Oberfläche)
+- `diagramme.py` – baut die plotly-Diagramme
 - `ENTSCHEIDUNGEN.md` – wichtige Designentscheidungen mit Begründung
 - `private_daten/` – nur für echte Kontoauszüge, eigene Regeln und Einzelkorrekturen;
   wird nie committet

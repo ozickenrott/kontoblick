@@ -64,3 +64,41 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
   einem Hinweis abgelehnt.
 - **Warum:** Sonst zählt z. B. Geld, das ein Freund für eine Konzertkarte zurückzahlt,
   als Freizeit-Ausgabe – das verfälscht alle Auswertungen.
+
+## 8. Dashboard: Rechnen und Zeichnen getrennt
+- `kennzahlen.py` rechnet (KPIs, Tabellen für Diagramme), `diagramme.py` zeichnet mit plotly,
+  `app.py` ordnet nur an. Keine Berechnungen in `app.py`.
+- **Warum:** Die Rechnungen lassen sich ohne Oberfläche testen, und jede Datei hat eine Aufgabe.
+
+## 9. Begriffe der Kennzahlen
+- **Einnahmen** = alle positiven Beträge (auch Erstattungen), **Ausgaben** = alle negativen
+  Beträge als positive Zahl, **Saldo** = Einnahmen − Ausgaben,
+  **Sparquote** = Saldo ÷ Einnahmen (ohne Einnahmen: keine Sparquote, angezeigt als „–“).
+- Die Veränderung der Sparquote wird in **Prozentpunkten (Pp.)** angegeben, nicht in Prozent:
+  von 32 % auf 44 % sind +12 Pp.
+- **Warum:** Einheitliche Begriffe überall in der App. Erstattungen zählen als Einnahmen,
+  damit die Summen genau zum Kontoauszug passen.
+
+## 10. Zeitraumfilter und Vormonatsvergleich
+- Der Filter („Monat“ oder „Alle Monate“) steht über den Reitern und gilt für Übersicht
+  **und** Buchungstabelle.
+- Verglichen wird immer mit dem Kalendermonat davor. Bei „Alle Monate“ und im ersten Monat
+  gibt es keinen Vergleich – das steht als Hinweis unter den KPIs.
+- Farben: Grün = besser, rot = schlechter, grau ohne Pfeil = unverändert.
+  Bei Ausgaben ist weniger besser (umgekehrte Farben).
+- Das Monatsdiagramm zeigt immer **alle** Monate und hinterlegt den gewählten Monat.
+- **Warum:** So sieht man den Monat im Zusammenhang mit dem ganzen Jahr.
+
+## 11. Diagramme: keine zweite y-Achse
+- Einnahmen/Ausgaben (Euro) und Sparquote (Prozent) stehen in **zwei Feldern übereinander**
+  mit gemeinsamer Monatsachse – nicht als Linie mit zweiter y-Achse im Balkendiagramm.
+- **Warum:** Bei zwei y-Achsen wirkt es so, als ob sich Linie und Balken schneiden oder
+  berühren – das hängt aber nur von der willkürlichen Skalierung ab und führt zu Fehlschlüssen.
+
+## 12. Diagramme: Balken statt Donut, feste Farben
+- Ausgaben nach Kategorie als **liegende, sortierte Balken** statt Donut: Bei elf Kategorien
+  kann man Längen viel genauer vergleichen als Tortenstücke, und lange Namen passen daneben.
+- Feste Bedeutung der Farben: Einnahmen blau, Ausgaben orange, Sparquote violett –
+  in jedem Diagramm gleich, mit eigenen Abstufungen für helles und dunkles Design.
+- Unter jedem Diagramm gibt es „Als Tabelle“ mit den genauen Zahlen.
+- Die App nutzt die volle Fensterbreite (`layout="wide"`), damit KPIs nicht abgeschnitten werden.
