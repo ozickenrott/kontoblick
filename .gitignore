@@ -8,3 +8,7 @@ private_daten/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Geheime Schlüssel (z. B. ANTHROPIC_API_KEY) – niemals ins Repository
+.streamlit/secrets.toml
+.env

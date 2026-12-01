@@ -14,6 +14,10 @@ Ampel (ausgegeben geteilt durch Budget):
 - grün:  unter 80 %
 - gelb:  80 % bis einschließlich 100 %
 - rot:   über 100 %
+- fix:   Kategorien, die überwiegend aus Fixkosten bestehen (z. B. Miete), bekommen
+         keine Ampel. Man kann sie kurzfristig nicht beeinflussen, eine rote Ampel
+         wäre ein Fehlalarm. "Überwiegend" heißt: mindestens 70 % der Ausgaben der
+         Kategorie (über alle Monate) sind erkannte Fixkosten aus abos.py.
 
 Hochrechnung (nur wenn der Monat noch läuft), pro Kategorie:
   wiederkehrende Zahlungen, die schon gebucht sind      (zählen einfach)
@@ -42,7 +46,8 @@ DEMO_PFAD = ORDNER / "demo_daten" / "budgets_demo.json"
 GELB_AB = 0.80   # ab 80 % wird es gelb
 ROT_UEBER = 1.00  # über 100 % wird es rot
 
-GRUEN, GELB, ROT = "grün", "gelb", "rot"
+GRUEN, GELB, ROT, FIX = "grün", "gelb", "rot", "fix"
+FIX_ANTEIL = 0.70  # ab 70 % Fixkosten gilt eine Kategorie als "fix"
 
 VORSCHLAG_MONATE = 3
 
@@ -54,7 +59,7 @@ class BudgetZusammenfassung:
     gesamtbudget: float
     ausgegeben: float          # nur in Kategorien mit Budget
     rote_kategorien: int
-    kategorien_mit_budget: int
+    kategorien_mit_ampel: int   # ohne die "fixen" Kategorien
     hochrechnung: float | None  # None, wenn der Monat schon vorbei ist
 
 
@@ -160,6 +165,23 @@ def schlage_budgets_vor(
 # Stand im Monat
 # ---------------------------------------------------------------------------
 
+def fixe_kategorien(buchungen: pd.DataFrame) -> set[str]:
+    """Kategorien, deren Ausgaben zu mindestens 70 % aus erkannten Fixkosten bestehen.
+
+    buchungen sollte alle Monate enthalten, damit die Fixkosten erkannt werden.
+    Abos (Streaming usw.) zählen nicht als Fixkosten – die kann man kündigen.
+    """
+    gefunden = abos.erkenne_abos(buchungen)
+    fix = gefunden[gefunden["art"] == abos.FIXKOSTEN]
+    fix_index = [i for liste in fix["buchungs_index"] for i in liste]
+
+    ausgaben = buchungen[buchungen["betrag"] < 0]
+    gesamt = -ausgaben.groupby("kategorie")["betrag"].sum()
+    davon_fix = -ausgaben[ausgaben.index.isin(fix_index)].groupby("kategorie")["betrag"].sum()
+    anteil = (davon_fix / gesamt).dropna()
+    return set(anteil[anteil >= FIX_ANTEIL].index)
+
+
 def ampel(anteil: float) -> str:
     if anteil > ROT_UEBER:
         return ROT
@@ -207,11 +229,12 @@ def budget_stand(
     buchungen muss alle Monate enthalten (für die Hochrechnung).
 
     Spalten: kategorie, budget, ausgegeben (positiv), anteil (1.0 = 100 %),
-    ampel, hochrechnung (None, wenn der Monat vorbei ist).
+    ampel (grün/gelb/rot oder "fix"), hochrechnung (None, wenn der Monat vorbei ist).
     """
     im_monat = kennzahlen.filtere_monat(buchungen, monat)
     summen = -im_monat[im_monat["betrag"] < 0].groupby("kategorie")["betrag"].sum()
     erwartet = hochrechnungen(buchungen, monat, heute)
+    fix = fixe_kategorien(buchungen)
 
     zeilen = []
     for kategorie, budget in budgets.items():
@@ -224,7 +247,7 @@ def budget_stand(
             "budget": float(budget),
             "ausgegeben": ausgegeben,
             "anteil": anteil,
-            "ampel": ampel(anteil),
+            "ampel": FIX if kategorie in fix else ampel(anteil),
             "hochrechnung": None if erwartet is None else max(
                 erwartet.get(kategorie, 0.0), ausgegeben
             ),
@@ -250,6 +273,6 @@ def zusammenfassung(stand: pd.DataFrame) -> BudgetZusammenfassung:
         gesamtbudget=round(float(stand["budget"].sum()), 2),
         ausgegeben=round(float(stand["ausgegeben"].sum()), 2),
         rote_kategorien=int((stand["ampel"] == ROT).sum()),
-        kategorien_mit_budget=len(stand),
+        kategorien_mit_ampel=int((stand["ampel"] != FIX).sum()),
         hochrechnung=hochgerechnet,
     )

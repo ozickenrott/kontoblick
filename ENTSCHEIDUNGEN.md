@@ -175,3 +175,82 @@ Für jede Buchung wird der Reihe nach geprüft – das Erste, was passt, gewinnt
 - „Abos pro Monat“ und „Abo-Kosten pro Jahr“ zählen nur aktive Abos. Das war schon so
   umgesetzt und ist mit den Demo-Daten geprüft (das gekündigte Disney+-Abo fehlt in beiden
   Summen). Die Hilfetexte der Kacheln sagen das jetzt auch.
+
+## 16. Beendete Abos bekommen einen eigenen Bereich
+- Abos mit dem Status „möglicherweise gekündigt“ stehen nicht mehr in den Tabellen
+  „Fixkosten“ und „Abos“, sondern in einem eigenen, **eingeklappten Bereich „Beendete Abos“**.
+- Dort heißt die Spalte **„Ersparnis pro Jahr“** statt „Kosten pro Jahr“ und
+  **„Ausgeblieben seit“** statt „Nächste erwartete Zahlung“.
+  **Warum:** Eine „nächste erwartete Zahlung“ in der Vergangenheit und Jahreskosten für ein
+  gekündigtes Abo wären irreführend. Was wegfällt, ist eine Ersparnis.
+- Geprüft: Beendete Abos zählen in keiner Summe und Kennzahl mit (Fixkosten/Abos pro Monat,
+  Abo-Kosten pro Jahr, „Fest verplant“, Budget-Hochrechnung, Spartipp im Monatsbericht).
+  Preiserhöhungen werden nur noch für aktive Abos gemeldet.
+
+## 17. Fixe Kategorien im Budget: grau und ohne Ampel
+- Kategorien, die **überwiegend aus Fixkosten** bestehen, werden in der Budgetansicht als
+  **„fix“** markiert: grauer Balken, keine Ampelfarbe, und sie zählen nicht bei
+  „Kategorien im roten Bereich“. Das Budget selbst bleibt im Gesamtbudget enthalten.
+- **„Überwiegend“ heißt:** Mindestens **70 %** der Ausgaben der Kategorie (über alle Monate)
+  sind Fixkosten, die der Abo-Detektor erkannt hat. In den Demo-Daten sind das Wohnen,
+  Telefon & Internet und Versicherungen. Mobilität liegt mit etwa 55 % (Deutschlandticket
+  plus Tanken usw.) darunter und behält ihre Ampel.
+- Die Einordnung ergibt sich aus den Daten, nicht aus einer festen Liste. So passt sie
+  sich an: Wer z. B. Miete per Bargeld zahlt, hat dort keine erkannten Fixkosten.
+- Abos (Streaming usw.) zählen bewusst **nicht** als Fixkosten – die kann man kündigen,
+  dort ist eine Ampel sinnvoll.
+- **Warum:** Eine gelbe oder rote Ampel bei der Miete ist ein Fehlalarm. Man kann sie
+  kurzfristig nicht beeinflussen, und eine Ampel soll ja zum Handeln auffordern.
+
+## 18. Monatsbericht: aus Regeln, optional mit KI formuliert
+- `bericht.py` arbeitet in drei Schritten: **Fakten berechnen → Text formulieren →
+  Namen einsetzen.** Der Regel-Text und der KI-Text bauen auf denselben Fakten auf.
+- **Ohne KI (Standard):** Der Text entsteht aus Regeln und Textbausteinen. Das ist kostenlos
+  und braucht keinen Schlüssel. Abschnitte: Kurzfazit, Auffällige Veränderungen,
+  Ungewöhnliche Einzelbuchungen, Budgets und Abos, Spartipp.
+- **Berichtsmonat:** der gewählte Monat, bei „Alle Monate“ der letzte vollständige.
+- **Vergleiche:** mit dem Vormonat und dem Durchschnitt der bis zu 3 Monate davor.
+  Auffällige Veränderungen nach Kategorie brauchen mindestens 20 € **und** 15 % Unterschied.
+  Gezeigt werden die 3 größten (nach Euro).
+- **Ungewöhnliche Einzelbuchung:** mindestens 3-mal so hoch wie der Median der Kategorie in
+  früheren Monaten **und** mindestens 50 € darüber. Dafür braucht es mindestens 5 frühere
+  Buchungen, sonst weiß man nicht, was „üblich“ ist. Wiederkehrende Zahlungen sind
+  ausgenommen (eine Jahresversicherung ist nicht ungewöhnlich).
+- **Kein Blick in die Zukunft:** Abo-Warnungen und ungewöhnliche Buchungen nutzen nur Daten
+  bis zum Ende des Berichtsmonats. Ein Bericht für März weiß nichts vom Juni. Gemeldet wird
+  nur, was in diesem Monat **neu** ist (Preiserhöhung seit diesem Monat, Zahlung in diesem
+  Monat als ausgeblieben erkannt).
+- **Laufender Monat:** Die Summen werden nicht mit ganzen Vormonaten verglichen, das ergäbe
+  Unsinn wie „Einnahmen um 100 % gesunken“, nur weil das Gehalt erst am 30. kommt.
+  Stattdessen gibt es die Hochrechnung, und es werden nur Kategorien gezeigt, die *schon jetzt*
+  über dem Schnitt liegen.
+- **Spartipp** (der erste passende): 1. eine Kategorie, die *typischerweise* über ihrem Budget
+  liegt, 2. das teuerste aktive Abo, 3. die größte veränderbare Kategorie um 10 % senken.
+  „Typisch“ ist der **Median** der letzten 3 Monate, nicht der Durchschnitt. Sonst würde ein
+  einmaliger Urlaub zum Tipp „spare 9.862 € im Jahr“ hochgerechnet. Fixe Kategorien sind
+  ausgenommen.
+- **PDF** mit `reportlab` und der eingebauten Schrift Helvetica (kann €, Umlaute und
+  Anführungszeichen, aber keine Emojis – darum enthält der Bericht keine).
+
+## 19. Datenschutz bei der KI: nur Kennzahlen, keine Buchungen, keine Namen
+- Die KI ist **optional**. Ohne Schlüssel erscheint nur ein kurzer Hinweis, und alles
+  funktioniert. Der Schlüssel kommt aus `.streamlit/secrets.toml` oder der
+  Umgebungsvariable `ANTHROPIC_API_KEY`, **nie aus dem Code**. `secrets.toml` und `.env`
+  stehen in `.gitignore`.
+- An die KI geht **nur das Fakten-JSON** mit den berechneten Kennzahlen (Summen, Prozente,
+  Kategorien, Budgets). **Keine einzelnen Buchungen, keine Empfänger, keine
+  Verwendungszwecke, kein Kontostand, keine IBAN.**
+- Wo der Bericht einen Namen braucht (z. B. welches Abo teurer wurde), steht in den Fakten
+  nur ein **Platzhalter** wie „[Abo 1]“. Die KI übernimmt ihn unverändert, und die App
+  setzt den echten Namen erst danach **lokal** ein. So bleibt der Text konkret, ohne dass
+  ein Name den Rechner verlässt. Getestet: In den Fakten der Demo-Daten steht kein einziger
+  Empfänger- oder Abo-Name.
+- In der App zeigt „Welche Daten würden an die KI gehen?“ genau dieses JSON – volle
+  Transparenz statt Versprechen.
+- **Modell:** Claude Haiku 5.5 (`claude-haiku-5-5`), das günstigste aktuelle Claude-Modell,
+  mit niedrigem Denkaufwand (`effort: low`). Ein Bericht kostet damit nur Bruchteile eines
+  Cents. Das Modell darf nur Zahlen aus dem JSON verwenden. Bei Fehlern (falscher Schlüssel,
+  offline, Ablehnung) gibt es eine verständliche Meldung, und der Regel-Text bleibt stehen.
+- Getestet wurde **ohne API-Schlüssel**. Der KI-Weg wurde mit einer Attrappe statt des echten
+  Dienstes geprüft (Aufbau der Anfrage, Platzhalter, Fehlermeldungen), damit keine Daten
+  nach außen gehen.

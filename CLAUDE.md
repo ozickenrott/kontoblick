@@ -20,6 +20,9 @@ und vorzeigbar sein.
   (Regeln getrennt nach Einnahmen und Ausgaben)
 - `kennzahlen.py` – berechnet KPIs und Tabellen für die Diagramme (keine Oberfläche)
 - `diagramme.py` – baut die plotly-Diagramme
+- `abos.py` – erkennt Abos und Fixkosten (wiederkehrende Zahlungen)
+- `budgets.py` – Monatsbudgets mit Ampel und Hochrechnung
+- `bericht.py` – Monatsbericht (Regeln, optional KI) und PDF
 - `ENTSCHEIDUNGEN.md` – wichtige Designentscheidungen mit Begründung
 - `private_daten/` – nur für echte Kontoauszüge, eigene Regeln und Einzelkorrekturen;
   wird nie committet

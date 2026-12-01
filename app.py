@@ -1,3 +1,6 @@
+import hashlib
+import json
+import os
 from datetime import date
 from pathlib import Path
 
@@ -5,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 import abos
+import bericht
 import budgets
 import diagramme
 import kennzahlen
@@ -165,7 +169,7 @@ def _datum(wert) -> str:
 
 
 def _zeige_abo_tabelle(titel: str, tabelle: pd.DataFrame) -> None:
-    """Tabelle für Fixkosten oder Abos."""
+    """Tabelle für aktive Fixkosten oder Abos."""
     st.subheader(titel)
     if tabelle.empty:
         st.info(f"Keine {titel} erkannt.")
@@ -179,9 +183,6 @@ def _zeige_abo_tabelle(titel: str, tabelle: pd.DataFrame) -> None:
         "Kosten pro Jahr": tabelle["pro_jahr"],
         "Letzte Zahlung": tabelle["letzte_zahlung"],
         "Nächste erwartete Zahlung": tabelle["naechste_zahlung"],
-        "Status": tabelle["gekuendigt"].map(
-            {True: "möglicherweise gekündigt", False: "aktiv"}
-        ),
     })
     euro = st.column_config.NumberColumn(format="euro")
     datum = st.column_config.DateColumn(format="DD.MM.YYYY")
@@ -194,6 +195,37 @@ def _zeige_abo_tabelle(titel: str, tabelle: pd.DataFrame) -> None:
             "Letzte Zahlung": datum, "Nächste erwartete Zahlung": datum,
         },
     )
+
+
+def _zeige_beendete_abos(beendet: pd.DataFrame) -> None:
+    """Eingeklappter Bereich für Zahlungen, die ausgeblieben sind."""
+    if beendet.empty:
+        return
+    ersparnis = beendet["pro_jahr"].sum()
+    with st.expander(f"Beendete Abos ({len(beendet)}) – Ersparnis {_euro(ersparnis)} pro Jahr"):
+        st.caption(
+            "Hier landen wiederkehrende Zahlungen, deren nächste Zahlung ausgeblieben ist – "
+            "wahrscheinlich gekündigt. Sie zählen in keiner Summe und keiner Kennzahl mit."
+        )
+        anzeige = pd.DataFrame({
+            "Name": beendet["name"],
+            "Kategorie": beendet["kategorie"],
+            "Art": beendet["art"],
+            "Rhythmus": beendet["rhythmus"],
+            "Letzter Betrag": beendet["betrag"],
+            "Ersparnis pro Jahr": beendet["pro_jahr"],
+            "Letzte Zahlung": beendet["letzte_zahlung"],
+            "Ausgeblieben seit": beendet["naechste_zahlung"],
+        })
+        euro = st.column_config.NumberColumn(format="euro")
+        datum = st.column_config.DateColumn(format="DD.MM.YYYY")
+        st.dataframe(
+            anzeige, hide_index=True, width="stretch",
+            column_config={
+                "Letzter Betrag": euro, "Ersparnis pro Jahr": euro,
+                "Letzte Zahlung": datum, "Ausgeblieben seit": datum,
+            },
+        )
 
 
 def _zeige_abos(buchungen: pd.DataFrame) -> None:
@@ -228,23 +260,29 @@ def _zeige_abos(buchungen: pd.DataFrame) -> None:
              "Zahlungen zählen nicht mit.",
     )
 
-    for _, abo in gefunden[gefunden["alter_betrag"].notna()].iterrows():
+    aktiv = gefunden[~gefunden["gekuendigt"].astype(bool)]
+    beendet = gefunden[gefunden["gekuendigt"].astype(bool)]
+
+    # Preiserhöhungen nur bei aktiven Abos – bei beendeten ist das egal.
+    for _, abo in aktiv[aktiv["alter_betrag"].notna()].iterrows():
         plus = abo["betrag"] / abo["alter_betrag"] - 1
         st.warning(
             f"**Preiserhöhung erkannt:** {abo['name']} kostet seit {_datum(abo['erhoeht_seit'])} "
             f"{_euro(abo['betrag'])} statt {_euro(abo['alter_betrag'])} (+{_prozent(plus)}).",
             icon="📈",
         )
-    for _, abo in gefunden[gefunden["gekuendigt"]].iterrows():
-        st.warning(
+    for _, abo in beendet.iterrows():
+        st.info(
             f"**Möglicherweise gekündigt:** {abo['name']} – die Zahlung um den "
             f"{_datum(abo['naechste_zahlung'])} ist ausgeblieben "
-            f"(letzte Zahlung am {_datum(abo['letzte_zahlung'])}, {_euro(abo['betrag'])}).",
+            f"(letzte Zahlung am {_datum(abo['letzte_zahlung'])}, {_euro(abo['betrag'])}). "
+            "Details unter „Beendete Abos“.",
             icon="❓",
         )
 
-    _zeige_abo_tabelle(abos.FIXKOSTEN, gefunden[gefunden["art"] == abos.FIXKOSTEN])
-    _zeige_abo_tabelle(abos.ABOS, gefunden[gefunden["art"] == abos.ABOS])
+    _zeige_abo_tabelle(abos.FIXKOSTEN, aktiv[aktiv["art"] == abos.FIXKOSTEN])
+    _zeige_abo_tabelle(abos.ABOS, aktiv[aktiv["art"] == abos.ABOS])
+    _zeige_beendete_abos(beendet)
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +294,7 @@ AMPEL = {
     budgets.GRUEN: ("#2e9e5b", "🟢"),
     budgets.GELB: ("#e0a100", "🟡"),
     budgets.ROT: ("#d64545", "🔴"),
+    budgets.FIX: ("#8a8a8a", "⚪"),
 }
 
 
@@ -279,7 +318,12 @@ def _budget_zeile(zeile) -> None:
         "</div></div>"
     )
     links, mitte, rechts = st.columns([2, 5, 3], vertical_alignment="center")
-    links.markdown(f"{symbol} **{zeile['kategorie']}**")
+    fix = zeile["ampel"] == budgets.FIX
+    links.markdown(
+        f"{symbol} **{zeile['kategorie']}**" + (" · fix" if fix else ""),
+        help="Besteht überwiegend aus Fixkosten (z. B. Miete) und hat deshalb keine Ampel – "
+             "kurzfristig kann man sie nicht beeinflussen." if fix else None,
+    )
     mitte.markdown(balken, unsafe_allow_html=True)
     rechts.markdown(
         f"{_euro(zeile['ausgegeben'])} / {_euro(zeile['budget'])} · **{_prozent(zeile['anteil'])}**"
@@ -307,7 +351,8 @@ def _zeige_budgets(
         f"Budgets für {kennzahlen.monat_text(anzeige_monat)}" + (" (läuft noch)" if laeuft else "")
     )
     hinweis = "Bei „Alle Monate“ siehst du den letzten vollständigen Monat. " if monat is None else ""
-    st.caption(f"{hinweis}Ampel: 🟢 unter 80 % · 🟡 80–100 % · 🔴 über 100 % des Budgets")
+    st.caption(f"{hinweis}Ampel: 🟢 unter 80 % · 🟡 80–100 % · 🔴 über 100 % des Budgets · "
+               "⚪ fix = überwiegend Fixkosten, ohne Ampel")
 
     stand = budgets.budget_stand(buchungen, aktuelle, anzeige_monat, heute)
     if stand.empty:
@@ -323,7 +368,9 @@ def _zeige_budgets(
                  "des Gesamtbudgets.",
         )
         spalten[2].metric("Kategorien im roten Bereich",
-                          f"{z.rote_kategorien} von {z.kategorien_mit_budget}")
+                          f"{z.rote_kategorien} von {z.kategorien_mit_ampel}",
+                          help="Kategorien mit überwiegend Fixkosten (grau, „fix“) zählen "
+                               "hier nicht mit.")
         if z.hochrechnung is not None:
             spalten[3].metric(
                 "Hochrechnung Monatsende", _euro(z.hochrechnung),
@@ -415,6 +462,93 @@ def _budgets_bearbeiten(
             "Budgets gespeichert" if modus != "demo" else "Budgets übernommen (nur für diese Sitzung)"
         ]
         st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Reiter "Monatsbericht"
+# ---------------------------------------------------------------------------
+
+def _api_schluessel() -> str | None:
+    """Anthropic-Schlüssel aus .streamlit/secrets.toml oder der Umgebungsvariable.
+
+    Der Schlüssel steht nie im Code. Fehlt er, läuft alles ohne KI weiter.
+    """
+    try:
+        schluessel = st.secrets.get("ANTHROPIC_API_KEY")
+    except Exception:  # keine secrets.toml vorhanden – das ist der Normalfall
+        schluessel = None
+    return schluessel or os.environ.get("ANTHROPIC_API_KEY") or None
+
+
+def _zeige_bericht(buchungen: pd.DataFrame, monat: pd.Period | None, modus: str) -> None:
+    """Reiter "Monatsbericht": Fließtext, optional mit KI formuliert, als PDF."""
+    heute = date.today()
+    berichts_monat = budgets.budget_monat(buchungen, monat, heute)
+    if berichts_monat is None:
+        st.info("Keine Buchungen vorhanden.")
+        return
+
+    b = bericht.berechne_fakten(buchungen, berichts_monat, _aktuelle_budgets(modus), heute)
+    # Der KI-Text gehört zu genau diesen Fakten. Ändern sich Budgets oder Monat,
+    # passt er nicht mehr und wird nicht mehr angezeigt.
+    fakten_json = json.dumps(b.fakten, ensure_ascii=False, sort_keys=True)
+    ki_schluessel = "ki_bericht_" + hashlib.sha256(fakten_json.encode()).hexdigest()[:16]
+
+    titel = f"Monatsbericht {kennzahlen.monat_text(berichts_monat)}"
+    st.subheader(titel)
+    if monat is None:
+        st.caption("Bei „Alle Monate“ siehst du den Bericht für den letzten vollständigen Monat.")
+
+    schluessel = _api_schluessel()
+    ki_text = st.session_state.get(ki_schluessel)
+    links, rechts, _ = st.columns([1, 1, 2])
+    if schluessel is None:
+        st.caption(
+            "Optional: Mit einem Anthropic-API-Schlüssel kann eine KI den Text natürlicher "
+            "formulieren. Ohne Schlüssel erstellt die App den Bericht kostenlos aus Regeln – "
+            "es fehlt nichts."
+        )
+    elif ki_text is None:
+        if links.button("Mit KI formulieren", type="primary", width="stretch",
+                        help=f"Schickt nur die berechneten Kennzahlen an {bericht.KI_MODELL_NAME} – "
+                             "keine Buchungen, keine Namen."):
+            with st.spinner("Die KI formuliert den Bericht …"):
+                try:
+                    st.session_state[ki_schluessel] = bericht.ki_text(b, schluessel)
+                    st.rerun()
+                except bericht.KIFehler as fehler:
+                    st.error(str(fehler))
+    else:
+        if links.button("Regel-Version zeigen", width="stretch"):
+            del st.session_state[ki_schluessel]
+            st.rerun()
+
+    text = ki_text if ki_text is not None else bericht.regel_text(b)
+    text = bericht.ersetze_platzhalter(text, b.platzhalter)
+    herkunft = (f"von KI formuliert ({bericht.KI_MODELL_NAME}) aus den berechneten Kennzahlen"
+                if ki_text is not None else "automatisch aus Regeln erstellt")
+
+    with st.container(border=True):
+        # Im Bericht stehen "##"-Überschriften; in der App kleiner darstellen.
+        st.markdown(text.replace("## ", "#### "))
+        st.caption(f"Erstellt am {heute:%d.%m.%Y} – {herkunft}.")
+
+    # Ohne KI-Knopf steht der PDF-Knopf links, damit keine Lücke entsteht.
+    (rechts if schluessel else links).download_button(
+        "Bericht als PDF herunterladen",
+        data=bericht.pdf_erstellen(titel, text, f"Erstellt am {heute:%d.%m.%Y} – {herkunft}."),
+        file_name=f"monatsbericht_{berichts_monat}.pdf",
+        mime="application/pdf",
+        width="stretch",
+    )
+
+    with st.expander("Welche Daten würden an die KI gehen?"):
+        st.caption(
+            "Genau diese Kennzahlen – sonst nichts. Namen von Empfängern und Abos sind durch "
+            "Platzhalter wie „[Abo 1]“ ersetzt; die echten Namen setzt die App erst danach "
+            "auf deinem Rechner ein."
+        )
+        st.json(b.fakten, expanded=False)
 
 
 def _zeige_buchungs_kopf(buchungen: pd.DataFrame) -> None:
@@ -601,8 +735,8 @@ else:
         monat = _waehle_zeitraum(buchungen)
         im_zeitraum = kennzahlen.filtere_monat(buchungen, monat)
 
-        reiter_uebersicht, reiter_abos, reiter_budgets, reiter_buchungen = st.tabs(
-            ["Übersicht", "Abos & Fixkosten", "Budgets", "Buchungen"]
+        reiter_uebersicht, reiter_abos, reiter_budgets, reiter_bericht, reiter_buchungen = st.tabs(
+            ["Übersicht", "Abos & Fixkosten", "Budgets", "Monatsbericht", "Buchungen"]
         )
         with reiter_uebersicht:
             _zeige_uebersicht(buchungen, monat)
@@ -610,6 +744,8 @@ else:
             _zeige_abos(buchungen)
         with reiter_budgets:
             _zeige_budgets(buchungen, monat, budgets.ausgaben_kategorien(standard_regeln), modus)
+        with reiter_bericht:
+            _zeige_bericht(buchungen, monat, modus)
         with reiter_buchungen:
             _zeige_buchungs_kopf(im_zeitraum)
             _zeige_buchungen(
