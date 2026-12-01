@@ -105,7 +105,7 @@ Voraussetzung: Python 3.12 oder neuer (entwickelt mit Python 3.14).
 
 1. **Repository holen**
    ```bash
-   git clone https://github.com/DEIN-BENUTZERNAME/kontoblick.git && cd kontoblick
+   git clone https://github.com/ozickenrott/kontoblick.git && cd kontoblick
    ```
 2. **Virtuelle Umgebung anlegen und Pakete installieren**
    ```bash
